@@ -16,6 +16,8 @@ mod gui;
 mod params;
 mod theme;
 mod tuner;
+#[cfg(windows)]
+mod wasapi_ll;
 mod widgets;
 
 use anyhow::{bail, Result};

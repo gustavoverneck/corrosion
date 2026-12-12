@@ -1,6 +1,6 @@
 [package]
 name = "corrosion"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 description = "Corrosion: guitarra em tempo real no PC — NAM (.nam), IR (.wav), plugins VST3 e efeitos nativos, com foco em baixa latência"
 license = "MIT"
@@ -27,6 +27,8 @@ vst3-host = { version = "0.12", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.18", features = ["realtime"] }
+wasapi = "0.28"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Threading"] }
 
 [profile.release]
 opt-level = 3

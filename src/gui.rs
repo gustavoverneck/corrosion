@@ -141,6 +141,9 @@ impl App {
                     r.in_channels,
                     r.out_channels
                 );
+                if let Some(n) = &r.note {
+                    self.status = format!("{} {}.", self.status, capitalize(n));
+                }
                 self.running = Some(r);
                 if !problems.is_empty() {
                     self.error = Some(format!("Não carregou: {}", problems.join(", ")));
@@ -729,6 +732,11 @@ impl App {
                     ui.end_row();
                 });
                 ui.add_space(4.0);
+                if c.host.contains("exclusivo") {
+                    ui.label(RichText::new("No modo exclusivo, outros programas (Discord, navegador, jogos) ficam sem som nesta placa enquanto o Corrosion estiver ligado.").small().color(BRASS));
+                } else if c.host.contains("baixa latência") {
+                    ui.label(RichText::new("Pede ao Windows blocos pequenos sem bloquear a placa: os outros programas continuam funcionando. Se o driver não permitir, ele avisa e usa o modo normal.").small().color(INK_MUTED));
+                }
                 ui.label(
                     RichText::new("Buffer menor dá menos latência e exige mais do processador. Aumente a margem só se ouvir estalos. A maioria dos modelos NAM foi capturada a 48000 Hz.")
                         .small()
@@ -985,6 +993,14 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
                 ui.end_row();
             }
         });
+    }
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
     }
 }
 

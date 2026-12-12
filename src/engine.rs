@@ -205,11 +205,24 @@ pub struct DeviceConfig {
 
 impl Default for DeviceConfig {
     fn default() -> Self {
-        let host = cpal::default_host();
+        #[cfg(windows)]
+        let (host_name, input, output) = {
+            let (i, o) = crate::wasapi_ll::default_device_names();
+            (crate::wasapi_ll::HOST_LOW.to_string(), i, o)
+        };
+        #[cfg(not(windows))]
+        let (host_name, input, output) = {
+            let host = cpal::default_host();
+            (
+                host.id().name().to_string(),
+                host.default_input_device().map(|d| d.to_string()).unwrap_or_default(),
+                host.default_output_device().map(|d| d.to_string()).unwrap_or_default(),
+            )
+        };
         Self {
-            host: host.id().name().to_string(),
-            input: host.default_input_device().map(|d| d.to_string()).unwrap_or_default(),
-            output: host.default_output_device().map(|d| d.to_string()).unwrap_or_default(),
+            host: host_name,
+            input,
+            output,
             input_channel: 0,
             sample_rate: 48000,
             buffer: 128,
@@ -219,7 +232,17 @@ impl Default for DeviceConfig {
 }
 
 pub fn host_names() -> Vec<String> {
-    cpal::available_hosts().into_iter().map(|h| h.name().to_string()).collect()
+    #[allow(unused_mut)]
+    let mut v: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    v.extend(crate::wasapi_ll::hosts());
+    v.extend(cpal::available_hosts().into_iter().map(|h| h.name().to_string()));
+    v
+}
+
+#[cfg(windows)]
+fn is_ll(host: &str) -> bool {
+    crate::wasapi_ll::is_ll_host(host)
 }
 
 fn host_by_name(name: &str) -> Result<cpal::Host> {
@@ -236,6 +259,10 @@ pub struct DeviceList {
 }
 
 pub fn list_devices(host: &str) -> Result<DeviceList> {
+    #[cfg(windows)]
+    if is_ll(host) {
+        return crate::wasapi_ll::list_devices();
+    }
     let host = host_by_name(host)?;
     let inputs = host
         .input_devices()?
@@ -278,9 +305,16 @@ fn dir_config(dev: &cpal::Device, input: bool, sr: u32) -> Option<DirConfig> {
 }
 
 /// Resultado de `start`: mantém as streams vivas e os canais de controle.
+enum Backend {
+    Cpal(#[allow(dead_code)] cpal::Stream, #[allow(dead_code)] cpal::Stream),
+    #[cfg(windows)]
+    Wasapi(#[allow(dead_code)] crate::wasapi_ll::Streams),
+}
+
 pub struct Running {
-    _input: cpal::Stream,
-    _output: cpal::Stream,
+    _backend: Backend,
+    /// Detalhes do modo de áudio (mostrados na barra de status).
+    pub note: Option<String>,
     pub cmds: Producer<Cmd>,
     pub garbage: Consumer<Slot>,
     pub tuner: Consumer<f32>,
@@ -302,6 +336,10 @@ impl Running {
 
 /// Escolhe a taxa de amostragem que entrada e saída aceitam (tenta a pedida, depois 48k e 44.1k).
 pub fn resolve_sample_rate(cfg: &DeviceConfig) -> Result<u32> {
+    #[cfg(windows)]
+    if is_ll(&cfg.host) {
+        return crate::wasapi_ll::resolve_sample_rate(cfg);
+    }
     let host = host_by_name(&cfg.host)?;
     let ind = find_device(&host, &cfg.input, true)?;
     let outd = find_device(&host, &cfg.output, false)?;
@@ -315,12 +353,6 @@ pub fn resolve_sample_rate(cfg: &DeviceConfig) -> Result<u32> {
 
 /// Abre a placa e começa a tocar a cadeia `slots` (já construída na taxa `sr`).
 pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>, stats: Arc<Stats>) -> Result<Running> {
-    let host = host_by_name(&cfg.host)?;
-    let ind = find_device(&host, &cfg.input, true)?;
-    let outd = find_device(&host, &cfg.output, false)?;
-    let ic = dir_config(&ind, true, sr).ok_or_else(|| anyhow!("entrada não aceita {sr} Hz"))?;
-    let oc = dir_config(&outd, false, sr).ok_or_else(|| anyhow!("saída não aceita {sr} Hz"))?;
-
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
     let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
@@ -341,6 +373,30 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         lim: 1.0,
         lim_rel: crate::dsp::time_coef(80.0, sr as f32),
     };
+
+    #[cfg(windows)]
+    if is_ll(&cfg.host) {
+        let (in_prod, in_cons) = RingBuffer::<f32>::new(INPUT_RING);
+        let state = Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32 });
+        let st = crate::wasapi_ll::start(cfg, sr, in_prod, state, stats.clone())?;
+        return Ok(Running {
+            buffer: Some(st.period),
+            in_channels: st.in_channels,
+            out_channels: st.out_channels,
+            note: Some(st.note.clone()),
+            _backend: Backend::Wasapi(st),
+            cmds: cmd_prod,
+            garbage: gb_cons,
+            tuner: tu_cons,
+            sample_rate: sr,
+        });
+    }
+
+    let host = host_by_name(&cfg.host)?;
+    let ind = find_device(&host, &cfg.input, true)?;
+    let outd = find_device(&host, &cfg.output, false)?;
+    let ic = dir_config(&ind, true, sr).ok_or_else(|| anyhow!("entrada não aceita {sr} Hz"))?;
+    let oc = dir_config(&outd, false, sr).ok_or_else(|| anyhow!("saída não aceita {sr} Hz"))?;
 
     let buffer_for = |b: &SupportedBufferSize| -> cpal::BufferSize {
         if cfg.buffer == 0 {
@@ -391,8 +447,8 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     output.play().context("iniciando a saída")?;
 
     Ok(Running {
-        _input: input,
-        _output: output,
+        _backend: Backend::Cpal(input, output),
+        note: None,
         cmds: cmd_prod,
         garbage: gb_cons,
         tuner: tu_cons,
@@ -481,7 +537,7 @@ where
     )?)
 }
 
-struct OutState {
+pub(crate) struct OutState {
     engine: Engine,
     input: Consumer<f32>,
     primed: bool,
@@ -491,7 +547,7 @@ struct OutState {
 
 impl OutState {
     /// Preenche `frames` quadros; `write(i, l, r)` grava o quadro `i`.
-    fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
+    pub(crate) fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
         let t0 = Instant::now();
         let stats = self.engine.stats.clone();
         stats.callback_frames.store(frames as u32, Ordering::Relaxed);
