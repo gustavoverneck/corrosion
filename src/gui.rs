@@ -3,9 +3,11 @@
 use crate::chain::{build_slot, Preset, SlotKind, SlotSpec, VstUi};
 use crate::dsp::effects::BuiltinKind;
 use crate::engine::{self, Cmd, DeviceConfig, DeviceList, Master, Running, Slot, Stats};
-use crate::params::{gain_to_db, ParamKind, SlotShared};
+use crate::params::{gain_to_db, ParamDef, ParamKind, SlotShared};
+use crate::theme::*;
 use crate::tuner::Tuner;
-use eframe::egui::{self, Color32, RichText};
+use crate::widgets;
+use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -52,6 +54,9 @@ pub struct App {
     limiting: f32,
     tuner: Tuner,
     show_tuner: bool,
+    selected: Option<usize>,
+    show_device: bool,
+    pending_cfg: DeviceConfig,
 }
 
 impl App {
@@ -70,7 +75,7 @@ impl App {
             stats: Arc::new(Stats::default()),
             running: None,
             graveyard: Vec::new(),
-            status: "Parado. Escolha a placa de som e clique em ▶ Ligar.".into(),
+            status: "Parado. Confira a placa de som e clique em Ligar.".into(),
             error: None,
             meter_in: -90.0,
             meter_out: -90.0,
@@ -78,6 +83,9 @@ impl App {
             limiting: 0.0,
             tuner: Tuner::new(48000.0),
             show_tuner: false,
+            selected: None,
+            show_device: false,
+            pending_cfg: DeviceConfig::default(),
         };
         app.refresh_devices();
         app
@@ -127,7 +135,7 @@ impl App {
             Ok(r) => {
                 self.tuner = Tuner::new(r.sample_rate as f32);
                 self.status = format!(
-                    "Tocando · {} Hz · buffer {} · entrada {} canal(is), saída {} canal(is)",
+                    "Tocando a {} Hz, buffer {}, entrada com {} canal(is) e saída com {}.",
                     r.sample_rate,
                     r.buffer.map(|b| b.to_string()).unwrap_or_else(|| "padrão".into()),
                     r.in_channels,
@@ -198,6 +206,7 @@ impl App {
             }
         }
         self.slots.push(ui);
+        self.selected = Some(self.slots.len() - 1);
     }
 
     fn remove_slot(&mut self, i: usize) {
@@ -205,6 +214,11 @@ impl App {
             let ei = self.engine_index(i);
             self.send(Cmd::Remove(ei));
         }
+        self.selected = match self.selected {
+            Some(sel) if sel == i => None,
+            Some(sel) if sel > i => Some(sel - 1),
+            other => other,
+        };
         let mut s = self.slots.remove(i);
         if let Some(v) = s.vst.take() {
             self.graveyard.push(v.control);
@@ -220,6 +234,11 @@ impl App {
             self.send(Cmd::Move(ei, ei - 1));
         }
         self.slots.swap(i, i - 1);
+        self.selected = match self.selected {
+            Some(sel) if sel == i => Some(i - 1),
+            Some(sel) if sel == i - 1 => Some(i),
+            other => other,
+        };
     }
 
     fn poll(&mut self) {
@@ -276,6 +295,7 @@ impl App {
         self.master.in_gain_db.set(p.ganho_entrada_db);
         self.master.out_gain_db.set(p.volume_saida_db);
         self.slots = p.blocos.iter().cloned().map(UiSlot::idle).collect();
+        self.selected = None;
         self.preset = p;
         self.preset_path = path;
         if was_running {
@@ -287,166 +307,91 @@ impl App {
 
     fn ui_top(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("🎸 Corrosion");
-            ui.separator();
-            if self.running.is_some() {
-                if ui.button(RichText::new("■ Parar").size(16.0)).clicked() {
+            ui.set_min_height(64.0);
+            ui.label(RichText::new("Corrosion").font(display(30.0)).color(INK));
+            ui.add_space(14.0);
+
+            let running = self.running.is_some();
+            let (txt, fill, fg) = if running { ("Desligar", PLATE, INK) } else { ("Ligar", PATINA, BG) };
+            let b = egui::Button::new(RichText::new(txt).font(display(18.0)).color(fg))
+                .fill(fill)
+                .min_size(vec2(104.0, 36.0))
+                .corner_radius(18);
+            if ui.add(b).on_hover_text(if running { "Para o áudio" } else { "Abre a placa de som e começa a tocar" }).clicked() {
+                if running {
                     self.stop();
+                } else {
+                    self.start();
                 }
-            } else if ui.button(RichText::new("▶ Ligar").size(16.0).color(Color32::LIGHT_GREEN)).clicked() {
-                self.start();
             }
-            if self.running.is_some() && ui.button("⟲ Zerar caudas").on_hover_text("Corta delays/reverbs e reinicia os efeitos").clicked() {
-                self.send(Cmd::ResetAll);
+            ui.add_space(14.0);
+
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.horizontal(|ui| {
+                    ui.add_sized([48.0, 14.0], egui::Label::new(RichText::new("Entrada").small().color(INK_MUTED)));
+                    widgets::led_meter(ui, self.meter_in, 170.0);
+                });
+                ui.horizontal(|ui| {
+                    ui.add_sized([48.0, 14.0], egui::Label::new(RichText::new("Saída").small().color(INK_MUTED)));
+                    widgets::led_meter(ui, self.meter_out, 170.0);
+                });
+            });
+            ui.add_space(6.0);
+
+            // Ganho de entrada e volume mestre como knobs pequenos.
+            const IN_DEF: ParamDef = ParamDef::lin("Ganho", -24.0, 24.0, 0.0, "dB");
+            const OUT_DEF: ParamDef = ParamDef::lin("Volume", -60.0, 36.0, -6.0, "dB");
+            let mut ig = self.master.in_gain_db.get();
+            if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 34.0, PATINA).changed() {
+                self.master.in_gain_db.set(ig);
             }
-            let mut mute = self.master.mute.load(Ordering::Relaxed);
-            if ui.toggle_value(&mut mute, "🔇 Mudo").changed() {
-                self.master.mute.store(mute, Ordering::Relaxed);
+            let mut og = self.master.out_gain_db.get();
+            if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 34.0, PATINA).changed() {
+                self.master.out_gain_db.set(og);
             }
-            ui.separator();
-            meter(ui, "Entrada", self.meter_in);
-            meter(ui, "Saída", self.meter_out);
-            ui.separator();
+            ui.add_space(10.0);
+
             if let Some(r) = &self.running {
                 let cb = self.stats.callback_frames.load(Ordering::Relaxed);
-                ui.label(format!("Latência ≈ {:.1} ms", r.latency_ms(self.cfg.safety, cb)))
-                    .on_hover_text("Buffer de entrada + saída + margem. O conversor da placa soma ~1–2 ms.");
-                let cpu_col = if self.cpu > 0.7 { Color32::LIGHT_RED } else { ui.visuals().text_color() };
-                ui.label(RichText::new(format!("DSP {:.0}%", self.cpu * 100.0)).color(cpu_col))
-                    .on_hover_text("Tempo de processamento ÷ tempo disponível por buffer. Acima de 100% = estalos.");
+                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), "latência", INK)
+                    .on_hover_text("Buffer de entrada + saída + margem. O conversor da placa soma 1–2 ms.");
+                let cpu_col = if self.cpu > 0.8 { SIGNAL } else if self.cpu > 0.5 { BRASS } else { INK };
+                readout(ui, &format!("{:.0}%", self.cpu * 100.0), "processamento", cpu_col)
+                    .on_hover_text("Tempo de processamento dividido pelo tempo disponível em cada buffer. Acima de 100% o som estala.");
                 let x = self.stats.xruns.load(Ordering::Relaxed);
                 if x > 0 {
-                    ui.label(RichText::new(format!("falhas: {x}")).color(Color32::YELLOW))
-                        .on_hover_text("Vezes que faltou áudio da entrada. Aumente o buffer ou a margem.");
+                    readout(ui, &x.to_string(), "falhas", BRASS)
+                        .on_hover_text("Vezes que faltou áudio da entrada. Aumente o buffer ou a margem na placa de som.");
                 }
                 if self.limiting > 0.5 {
-                    ui.label(RichText::new(format!("limitando −{:.0} dB", self.limiting)).color(Color32::YELLOW));
+                    readout(ui, &format!("−{:.0} dB", self.limiting), "limitador", BRASS)
+                        .on_hover_text("O limitador de proteção está reduzindo o volume. Baixe o volume de saída.");
                 }
             }
-        });
-        ui.label(RichText::new(&self.status).small());
-        if let Some(e) = self.error.clone() {
-            ui.horizontal(|ui| {
-                ui.colored_label(Color32::LIGHT_RED, e);
-                if ui.small_button("✕").clicked() {
-                    self.error = None;
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("Placa de som").clicked() {
+                    self.pending_cfg = self.cfg.clone();
+                    self.show_device = true;
+                }
+                ui.toggle_value(&mut self.show_tuner, "Afinador");
+                let mut mute = self.master.mute.load(Ordering::Relaxed);
+                if ui.toggle_value(&mut mute, "Mudo").changed() {
+                    self.master.mute.store(mute, Ordering::Relaxed);
+                }
+                if self.running.is_some() && ui.button("Cortar caudas").on_hover_text("Silencia delays e reverbs e reinicia os efeitos").clicked() {
+                    self.send(Cmd::ResetAll);
                 }
             });
-        }
+        });
     }
 
-    fn ui_side(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Placa de som");
-        let before = self.cfg.clone();
-        egui::ComboBox::from_label("Driver")
-            .selected_text(self.cfg.host.clone())
-            .show_ui(ui, |ui| {
-                for h in &self.hosts {
-                    ui.selectable_value(&mut self.cfg.host, h.clone(), h);
-                }
-            });
-        if self.cfg.host != before.host {
-            self.refresh_devices();
-        }
-        if let Some(d) = &self.devices {
-            egui::ComboBox::from_label("Entrada")
-                .width(200.0)
-                .selected_text(short(&self.cfg.input))
-                .show_ui(ui, |ui| {
-                    for (name, _) in &d.inputs {
-                        ui.selectable_value(&mut self.cfg.input, name.clone(), name);
-                    }
-                });
-            let chans = d.inputs.iter().find(|(n, _)| *n == self.cfg.input).map(|(_, c)| *c).unwrap_or(2);
-            egui::ComboBox::from_label("Canal da guitarra")
-                .selected_text(format!("{}", self.cfg.input_channel + 1))
-                .show_ui(ui, |ui| {
-                    for c in 0..chans as usize {
-                        ui.selectable_value(&mut self.cfg.input_channel, c, format!("{}", c + 1));
-                    }
-                });
-            egui::ComboBox::from_label("Saída")
-                .width(200.0)
-                .selected_text(short(&self.cfg.output))
-                .show_ui(ui, |ui| {
-                    for name in &d.outputs {
-                        ui.selectable_value(&mut self.cfg.output, name.clone(), name);
-                    }
-                });
-        }
-        egui::ComboBox::from_label("Taxa (Hz)")
-            .selected_text(self.cfg.sample_rate.to_string())
-            .show_ui(ui, |ui| {
-                for sr in [44100, 48000, 88200, 96000] {
-                    ui.selectable_value(&mut self.cfg.sample_rate, sr, sr.to_string());
-                }
-            })
-            .response
-            .on_hover_text("A maioria dos modelos NAM foi capturada a 48000 Hz.");
-        egui::ComboBox::from_label("Buffer")
-            .selected_text(if self.cfg.buffer == 0 { "padrão".into() } else { self.cfg.buffer.to_string() })
-            .show_ui(ui, |ui| {
-                for b in [0u32, 32, 48, 64, 96, 128, 256, 512] {
-                    let t = if b == 0 { "padrão".into() } else { b.to_string() };
-                    ui.selectable_value(&mut self.cfg.buffer, b, t);
-                }
-            })
-            .response
-            .on_hover_text("Menor = menos latência, mais CPU. 64–128 é um bom começo.");
-        ui.add(egui::Slider::new(&mut self.cfg.safety, 0..=512).text("Margem"))
-            .on_hover_text("Amostras extras entre entrada e saída. Aumente só se ouvir estalos.");
+    fn ui_bottom(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("⟳ Atualizar lista").clicked() {
-                self.refresh_devices();
-            }
-            if self.running.is_some() && self.cfg != before {
-                self.start(); // aplica na hora
-            }
-        });
-
-        ui.separator();
-        ui.heading("Mestre");
-        let mut ig = self.master.in_gain_db.get();
-        if ui.add(egui::Slider::new(&mut ig, -24.0..=24.0).text("Ganho de entrada").suffix(" dB")).changed() {
-            self.master.in_gain_db.set(ig);
-        }
-        let mut og = self.master.out_gain_db.get();
-        if ui.add(egui::Slider::new(&mut og, -60.0..=12.0).text("Volume de saída").suffix(" dB")).changed() {
-            self.master.out_gain_db.set(og);
-        }
-        let mut lim = self.master.limiter.load(Ordering::Relaxed);
-        if ui.checkbox(&mut lim, "Limitador de proteção").changed() {
-            self.master.limiter.store(lim, Ordering::Relaxed);
-        }
-
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.heading("Afinador");
-            let label = if self.show_tuner { "ligado" } else { "desligado" };
-            ui.toggle_value(&mut self.show_tuner, label);
-        });
-        if self.show_tuner {
-            match self.tuner.reading {
-                Some(r) => {
-                    let col = if r.cents.abs() < 3.0 { Color32::LIGHT_GREEN } else if r.cents.abs() < 15.0 { Color32::YELLOW } else { Color32::LIGHT_RED };
-                    ui.label(RichText::new(format!("{}{}", r.name(), r.octave)).size(42.0).color(col));
-                    ui.label(format!("{:+.1} cents · {:.2} Hz", r.cents, r.hz));
-                    ui.add(egui::ProgressBar::new((r.cents / 100.0 + 0.5).clamp(0.0, 1.0)).desired_width(200.0));
-                }
-                None => {
-                    ui.label(RichText::new("—").size(42.0));
-                    ui.label("toque uma corda");
-                }
-            }
-        }
-
-        ui.separator();
-        ui.heading("Preset");
-        ui.text_edit_singleline(&mut self.preset.nome);
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Novo").clicked() {
-                self.load_preset(Preset { nome: "Novo".into(), blocos: vec![], ..Preset::default() }, None);
-            }
+            ui.set_min_height(34.0);
+            ui.label(RichText::new("Preset").color(INK_MUTED));
+            ui.add(egui::TextEdit::singleline(&mut self.preset.nome).desired_width(200.0));
             if ui.button("Abrir…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Preset", &["json"]).pick_file() {
                     match Preset::load(&p) {
@@ -460,192 +405,559 @@ impl App {
                     rfd::FileDialog::new().add_filter("Preset", &["json"]).set_file_name(format!("{}.json", self.preset.nome)).save_file()
                 });
                 if let Some(p) = path {
-                    let pr = self.current_preset();
-                    match pr.save(&p) {
-                        Ok(()) => {
-                            self.status = format!("Preset salvo em {}", p.display());
-                            self.preset_path = Some(p);
-                        }
-                        Err(e) => self.error = Some(format!("{e:#}")),
-                    }
+                    self.save_to(p);
                 }
             }
             if ui.button("Salvar como…").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Preset", &["json"]).set_file_name(format!("{}.json", self.preset.nome)).save_file() {
-                    let pr = self.current_preset();
-                    if let Err(e) = pr.save(&p) {
-                        self.error = Some(format!("{e:#}"));
-                    } else {
-                        self.preset_path = Some(p);
-                    }
+                    self.save_to(p);
                 }
+            }
+            if ui.button("Novo").on_hover_text("Começa uma pedaleira vazia").clicked() {
+                self.load_preset(Preset { nome: "Novo".into(), blocos: vec![], ..Preset::default() }, None);
+            }
+            ui.separator();
+            if let Some(e) = self.error.clone() {
+                ui.label(RichText::new(e).color(SIGNAL));
+                if ui.small_button("Dispensar").clicked() {
+                    self.error = None;
+                }
+            } else {
+                ui.label(RichText::new(&self.status).color(INK_MUTED));
             }
         });
     }
 
-    fn ui_chain(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Cadeia de efeitos");
-            ui.label("(o sinal passa de cima para baixo)");
+    fn save_to(&mut self, p: PathBuf) {
+        let pr = self.current_preset();
+        match pr.save(&p) {
+            Ok(()) => {
+                self.status = format!("Preset salvo em {}", p.display());
+                self.preset_path = Some(p);
+            }
+            Err(e) => self.error = Some(format!("{e:#}")),
+        }
+    }
+
+    fn ui_tuner(&mut self, ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(rect, 10.0, PANEL);
+        let reading = self.tuner.reading;
+        let (note, col) = match reading {
+            Some(r) => {
+                let c = if r.cents.abs() < 3.0 { PATINA } else if r.cents.abs() < 15.0 { BRASS } else { SIGNAL };
+                (format!("{}{}", r.name(), r.octave), c)
+            }
+            None => ("–".into(), INK_MUTED),
+        };
+        p.text(pos2(rect.left() + 70.0, rect.center().y), Align2::CENTER_CENTER, note, display(54.0), col);
+        // Escala de −50 a +50 cents.
+        let scale = Rect::from_min_max(pos2(rect.left() + 150.0, rect.top() + 22.0), pos2(rect.right() - 170.0, rect.bottom() - 26.0));
+        for c in (-50..=50).step_by(5) {
+            let x = scale.left() + scale.width() * (c as f32 + 50.0) / 100.0;
+            let h = if c == 0 { scale.height() } else if c % 25 == 0 { scale.height() * 0.6 } else { scale.height() * 0.3 };
+            let tick = if c == 0 { PATINA } else { PLATE_HI };
+            p.line_segment([pos2(x, scale.center().y - h / 2.0), pos2(x, scale.center().y + h / 2.0)], Stroke::new(if c == 0 { 2.0_f32 } else { 1.0 }, tick));
+        }
+        for c in [-50, -25, 25, 50] {
+            let x = scale.left() + scale.width() * (c as f32 + 50.0) / 100.0;
+            p.text(pos2(x, scale.bottom() + 4.0), Align2::CENTER_TOP, format!("{c:+}"), FontId::proportional(11.5), INK_MUTED);
+        }
+        if let Some(r) = reading {
+            let x = scale.left() + scale.width() * (r.cents.clamp(-50.0, 50.0) + 50.0) / 100.0;
+            p.line_segment([pos2(x, scale.top() - 6.0), pos2(x, scale.bottom() + 2.0)], Stroke::new(3.0_f32, col));
+            p.circle_filled(pos2(x, scale.top() - 6.0), 4.0, col);
+            p.text(
+                pos2(rect.right() - 85.0, rect.center().y - 10.0),
+                Align2::CENTER_CENTER,
+                format!("{:+.1} cents", r.cents),
+                display(20.0),
+                col,
+            );
+            p.text(pos2(rect.right() - 85.0, rect.center().y + 14.0), Align2::CENTER_CENTER, format!("{:.2} Hz", r.hz), FontId::proportional(13.0), INK_MUTED);
+        } else {
+            let msg = if self.running.is_some() { "Toque uma corda solta" } else { "Ligue o áudio para afinar" };
+            p.text(pos2(rect.right() - 85.0, rect.center().y), Align2::CENTER_CENTER, msg, FontId::proportional(13.0), INK_MUTED);
+        }
+        ui.add_space(10.0);
+    }
+
+    fn ui_board(&mut self, ui: &mut egui::Ui) {
+        let mut action: Option<(usize, Act)> = None;
+        let mut add: Option<SlotSpec> = None;
+        let in_db = self.meter_in;
+        let out_db = self.meter_out;
+        let board_h = 344.0;
+        let (board_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), board_h), Sense::hover());
+        ui.painter().rect_filled(board_rect, 12.0, WELL);
+        // Trilhos da pedaleira.
+        for y in [board_rect.top() + 26.0, board_rect.bottom() - 26.0] {
+            ui.painter().line_segment([pos2(board_rect.left() + 12.0, y), pos2(board_rect.right() - 12.0, y)], Stroke::new(1.0_f32, dim(INK, 0.04)));
+        }
+        let mut board_ui = ui.new_child(UiBuilder::new().max_rect(board_rect.shrink2(vec2(14.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+        egui::ScrollArea::horizontal().id_salt("board").auto_shrink([false, false]).show(&mut board_ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 30.0; // espaço do cabo
+            ui.set_min_height(board_h);
+            let mut jacks: Vec<(egui::Pos2, egui::Pos2)> = Vec::new();
+
+            let r = terminal(ui, "Entrada", in_db);
+            jacks.push((r.left_center(), pos2(r.right(), r.center().y)));
+
+            let n = self.slots.len();
+            for i in 0..n {
+                let selected = self.selected == Some(i);
+                let (r, act) = pedal(ui, i, &mut self.slots[i], selected);
+                jacks.push((pos2(r.left(), r.center().y), pos2(r.right(), r.center().y)));
+                if let Some(a) = act {
+                    action = Some((i, a));
+                }
+            }
+
+            let r = self.add_slot_button(ui, &mut add);
+            jacks.push((pos2(r.left(), r.center().y), pos2(r.right(), r.center().y)));
+
+            let r = terminal(ui, "Saída", out_db);
+            jacks.push((pos2(r.left(), r.center().y), r.right_center()));
+
+            let p = ui.painter();
+            for w in jacks.windows(2) {
+                let (a, b) = (w[0].1, w[1].0);
+                widgets::cable(p, a + vec2(2.0, 0.0), b - vec2(2.0, 0.0));
+                widgets::jack(p, a);
+                widgets::jack(p, b);
+            }
         });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("➕ Amp NAM (.nam)").clicked() {
+
+        if let Some(spec) = add {
+            self.add_slot(spec);
+        }
+        match action {
+            Some((i, Act::Select)) => self.selected = if self.selected == Some(i) { None } else { Some(i) },
+            Some((i, Act::Toggle)) => {
+                let s = &self.slots[i].shared;
+                s.bypass.store(!s.bypassed(), Ordering::Relaxed);
+            }
+            None => {}
+        }
+    }
+
+    fn add_slot_button(&mut self, ui: &mut egui::Ui, add: &mut Option<SlotSpec>) -> Rect {
+        let btn = egui::Button::new(RichText::new("+\nAdicionar").font(display(18.0)).color(INK_MUTED))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.5_f32, PLATE_HI))
+            .corner_radius(10)
+            .min_size(vec2(120.0, 300.0));
+        let resp = egui::containers::menu::MenuButton::from_button(btn).ui(ui, |ui| {
+            ui.set_min_width(220.0);
+            ui.label(RichText::new("De arquivo").small().color(INK_MUTED));
+            if ui.button("Amp NAM (.nam)").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Neural Amp Modeler", &["nam"]).pick_file() {
-                    self.add_slot(SlotSpec { kind: SlotKind::Nam { arquivo: p }, desligado: false, valores: vec![] });
+                    *add = Some(SlotSpec { kind: SlotKind::Nam { arquivo: p }, desligado: false, valores: vec![] });
                 }
+                ui.close();
             }
-            if ui.button("➕ Caixa IR (.wav)").clicked() {
+            if ui.button("Caixa por IR (.wav)").clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Resposta ao impulso", &["wav"]).pick_file() {
-                    self.add_slot(SlotSpec { kind: SlotKind::Ir { arquivo: p }, desligado: false, valores: vec![] });
+                    *add = Some(SlotSpec { kind: SlotKind::Ir { arquivo: p }, desligado: false, valores: vec![] });
                 }
+                ui.close();
             }
-            if ui.button("➕ Plugin VST3").clicked() {
+            if ui.button("Plugin VST3").clicked() {
                 let mut dlg = rfd::FileDialog::new().add_filter("VST3", &["vst3"]);
                 if let Some(dir) = default_vst3_dir() {
                     dlg = dlg.set_directory(dir);
                 }
-                // Em Windows/Linux um .vst3 costuma ser uma pasta; aceita as duas formas.
                 let picked = if cfg!(target_os = "macos") { dlg.pick_file() } else { dlg.clone().pick_file().or_else(|| dlg.pick_folder()) };
                 if let Some(p) = picked {
-                    self.add_slot(SlotSpec { kind: SlotKind::Vst3 { arquivo: p, parametros: vec![] }, desligado: false, valores: vec![] });
+                    *add = Some(SlotSpec { kind: SlotKind::Vst3 { arquivo: p, parametros: vec![] }, desligado: false, valores: vec![] });
+                }
+                ui.close();
+            }
+            ui.separator();
+            ui.label(RichText::new("Efeitos do Corrosion").small().color(INK_MUTED));
+            for k in BuiltinKind::ALL {
+                if ui.button(k.label()).clicked() {
+                    *add = Some(SlotSpec { kind: SlotKind::Nativo { efeito: k }, desligado: false, valores: vec![] });
+                    ui.close();
                 }
             }
-            ui.menu_button("➕ Efeito nativo", |ui| {
-                for k in BuiltinKind::ALL {
-                    if ui.button(k.label()).clicked() {
-                        self.add_slot(SlotSpec { kind: SlotKind::Nativo { efeito: k }, desligado: false, valores: vec![] });
-                        ui.close();
-                    }
-                }
-            });
         });
-        ui.add_space(6.0);
+        resp.0.rect
+    }
 
-        let mut action: Option<(usize, &'static str)> = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            if self.slots.is_empty() {
-                ui.label("Cadeia vazia: o som sai limpo. Adicione um amp NAM e uma IR para começar.");
-            }
-            let n = self.slots.len();
-            for i in 0..n {
-                let s = &mut self.slots[i];
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let mut on = !s.shared.bypassed();
-                        if ui.checkbox(&mut on, "").on_hover_text("Liga/desliga (bypass)").changed() {
-                            s.shared.bypass.store(!on, Ordering::Relaxed);
-                        }
-                        let title = RichText::new(format!("{}. {}", i + 1, s.spec.kind.title())).strong();
-                        ui.label(if on { title } else { title.weak() });
-                        if let Some(v) = &s.vst {
-                            ui.label(RichText::new(format!("{} · latência {} amostras", v.vendor, v.latency)).small().weak());
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("🗑").on_hover_text("Remover").clicked() {
-                                action = Some((i, "rm"));
-                            }
-                            if i + 1 < n && ui.small_button("⬇").clicked() {
-                                action = Some((i + 1, "up"));
-                            }
-                            if i > 0 && ui.small_button("⬆").clicked() {
-                                action = Some((i, "up"));
-                            }
-                        });
-                    });
-                    if let Some(e) = &s.error {
-                        ui.colored_label(Color32::LIGHT_RED, e);
+    fn ui_inspector(&mut self, ui: &mut egui::Ui) {
+        let Some(i) = self.selected.filter(|&i| i < self.slots.len()) else {
+            ui.add_space(18.0);
+            let msg = if self.slots.is_empty() {
+                "A pedaleira está vazia: o som sai limpo. Use Adicionar para colocar um amp NAM, uma caixa ou um efeito."
+            } else {
+                "Clique num pedal para ver todos os controles dele."
+            };
+            ui.label(RichText::new(msg).color(INK_MUTED));
+            return;
+        };
+        let n = self.slots.len();
+        let mut act: Option<&str> = None;
+        {
+            let s = &mut self.slots[i];
+            let (accent, kind_label) = category(&s.spec.kind);
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(6.0, 30.0), Sense::hover());
+                ui.painter().rect_filled(r, 3.0, accent);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(RichText::new(pedal_name(&s.spec.kind)).font(display(24.0)));
+                    let mut sub = kind_label.to_string();
+                    if let Some(v) = &s.vst {
+                        sub = format!("{sub} de {}, latência própria de {} amostras", v.vendor, v.latency);
                     }
-                    if let Some(w) = &s.warning {
-                        ui.colored_label(Color32::YELLOW, w);
-                    }
-                    slot_params(ui, i, s);
+                    ui.label(RichText::new(sub).small().color(INK_MUTED));
                 });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Remover").clicked() {
+                        act = Some("rm");
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("Mover para a direita")).clicked() {
+                        act = Some("right");
+                    }
+                    if ui.add_enabled(i > 0, egui::Button::new("Mover para a esquerda")).clicked() {
+                        act = Some("left");
+                    }
+                    let mut on = !s.shared.bypassed();
+                    if widgets::toggle(ui, &mut on, "", accent).changed() {
+                        s.shared.bypass.store(!on, Ordering::Relaxed);
+                    }
+                    ui.label(if on { "Ligado" } else { "Desligado" });
+                });
+            });
+            if let Some(e) = &s.error {
+                ui.label(RichText::new(e).color(SIGNAL));
             }
-        });
-        match action {
-            Some((i, "rm")) => self.remove_slot(i),
-            Some((i, "up")) => self.swap_up(i),
+            if let Some(w) = &s.warning {
+                ui.label(RichText::new(w).color(BRASS));
+            }
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().id_salt("inspector").show(ui, |ui| {
+                inspector_params(ui, i, s, accent);
+            });
+        }
+        match act {
+            Some("rm") => self.remove_slot(i),
+            Some("left") => self.swap_up(i),
+            Some("right") => self.swap_up(i + 1),
             _ => {}
         }
     }
+
+    fn ui_device_window(&mut self, ctx: &egui::Context) {
+        if !self.show_device {
+            return;
+        }
+        let mut open = true;
+        let mut apply = false;
+        egui::Window::new(RichText::new("Placa de som").font(display(20.0)))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::RIGHT_TOP, vec2(-16.0, 80.0))
+            .show(ctx, |ui| {
+                let c = &mut self.pending_cfg;
+                let host_before = c.host.clone();
+                egui::Grid::new("dev").num_columns(2).spacing([14.0, 10.0]).show(ui, |ui| {
+                    ui.label("Driver");
+                    egui::ComboBox::from_id_salt("host").width(260.0).selected_text(c.host.clone()).show_ui(ui, |ui| {
+                        for h in &self.hosts {
+                            ui.selectable_value(&mut c.host, h.clone(), h);
+                        }
+                    });
+                    ui.end_row();
+                    if let Some(d) = &self.devices {
+                        ui.label("Entrada");
+                        egui::ComboBox::from_id_salt("in").width(260.0).selected_text(short(&c.input)).show_ui(ui, |ui| {
+                            for (name, _) in &d.inputs {
+                                ui.selectable_value(&mut c.input, name.clone(), name);
+                            }
+                        });
+                        ui.end_row();
+                        let chans = d.inputs.iter().find(|(n, _)| *n == c.input).map(|(_, ch)| *ch).unwrap_or(2);
+                        ui.label("Canal do instrumento");
+                        egui::ComboBox::from_id_salt("ch").width(260.0).selected_text(format!("Entrada {}", c.input_channel + 1)).show_ui(ui, |ui| {
+                            for k in 0..chans as usize {
+                                ui.selectable_value(&mut c.input_channel, k, format!("Entrada {}", k + 1));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("Saída");
+                        egui::ComboBox::from_id_salt("out").width(260.0).selected_text(short(&c.output)).show_ui(ui, |ui| {
+                            for name in &d.outputs {
+                                ui.selectable_value(&mut c.output, name.clone(), name);
+                            }
+                        });
+                        ui.end_row();
+                    }
+                    ui.label("Taxa de amostragem");
+                    egui::ComboBox::from_id_salt("sr").width(260.0).selected_text(format!("{} Hz", c.sample_rate)).show_ui(ui, |ui| {
+                        for sr in [44100, 48000, 88200, 96000] {
+                            ui.selectable_value(&mut c.sample_rate, sr, format!("{sr} Hz"));
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("Buffer");
+                    egui::ComboBox::from_id_salt("buf")
+                        .width(260.0)
+                        .selected_text(if c.buffer == 0 { "Padrão do driver".into() } else { format!("{} amostras", c.buffer) })
+                        .show_ui(ui, |ui| {
+                            for b in [0u32, 32, 48, 64, 96, 128, 256, 512] {
+                                let t = if b == 0 { "Padrão do driver".into() } else { format!("{b} amostras") };
+                                ui.selectable_value(&mut c.buffer, b, t);
+                            }
+                        });
+                    ui.end_row();
+                    ui.label("Margem");
+                    ui.add(egui::Slider::new(&mut c.safety, 0..=512).suffix(" amostras"));
+                    ui.end_row();
+                });
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Buffer menor dá menos latência e exige mais do processador. Aumente a margem só se ouvir estalos. A maioria dos modelos NAM foi capturada a 48000 Hz.")
+                        .small()
+                        .color(INK_MUTED),
+                );
+                let mut lim = self.master.limiter.load(Ordering::Relaxed);
+                if ui.checkbox(&mut lim, "Limitador de proteção na saída").changed() {
+                    self.master.limiter.store(lim, Ordering::Relaxed);
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let label = if self.running.is_some() { "Aplicar e reiniciar o áudio" } else { "Aplicar" };
+                    if ui.add(egui::Button::new(RichText::new(label).color(BG)).fill(PATINA)).clicked() {
+                        apply = true;
+                    }
+                    if ui.button("Atualizar lista").clicked() {
+                        let h = self.pending_cfg.host.clone();
+                        self.cfg.host = h;
+                        self.refresh_devices();
+                    }
+                });
+                if self.pending_cfg.host != host_before {
+                    self.cfg.host = self.pending_cfg.host.clone();
+                    self.refresh_devices();
+                }
+            });
+        if apply {
+            self.cfg = self.pending_cfg.clone();
+            if self.running.is_some() {
+                self.start();
+            }
+            open = false;
+        }
+        self.show_device = open;
+    }
 }
 
-fn slot_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot) {
-    let defs = s.spec.kind.defs();
-    ui.horizontal_wrapped(|ui| {
-        for (pi, d) in defs.iter().enumerate() {
-            let mut v = s.shared.p(pi);
-            let changed = match d.kind {
-                ParamKind::Toggle => {
-                    let mut b = v > 0.5;
-                    let c = ui.checkbox(&mut b, d.name).changed();
-                    v = if b { 1.0 } else { 0.0 };
-                    c
-                }
-                ParamKind::Choice(opts) => {
-                    let mut idx = v.round() as usize;
-                    let r = egui::ComboBox::from_id_salt(("choice", i, pi))
-                        .selected_text(opts[idx.min(opts.len() - 1)])
-                        .show_ui(ui, |ui| {
-                            let mut c = false;
-                            for (k, o) in opts.iter().enumerate() {
-                                c |= ui.selectable_value(&mut idx, k, *o).changed();
-                            }
-                            c
-                        });
-                    v = idx as f32;
-                    r.inner.unwrap_or(false)
-                }
-                ParamKind::Linear | ParamKind::Log => {
-                    let suffix = if d.unit.is_empty() { String::new() } else { format!(" {}", d.unit) };
-                    ui.add_sized(
-                        [260.0, 18.0],
-                        egui::Slider::new(&mut v, d.min..=d.max).logarithmic(d.kind == ParamKind::Log).text(d.name).suffix(suffix),
-                    )
-                    .changed()
-                }
-            };
-            if changed {
-                s.shared.params[pi].set(v);
-            }
-        }
-    });
+#[derive(Clone, Copy)]
+enum Act {
+    Select,
+    Toggle,
+}
 
-    if let Some(vst) = s.vst.as_mut() {
-        let SlotKind::Vst3 { parametros, .. } = &mut s.spec.kind else { return };
-        egui::CollapsingHeader::new(format!("Parâmetros do plugin ({})", vst.params.len())).id_salt(("vst", i)).show(ui, |ui| {
-            egui::ScrollArea::vertical().max_height(260.0).id_salt(("vsts", i)).show(ui, |ui| {
-                for p in vst.params.iter_mut() {
-                    let mut v = p.value as f32;
-                    let mut sl = egui::Slider::new(&mut v, 0.0..=1.0).text(format!("{} {}", p.name, p.unit));
-                    if p.steps > 0 {
-                        sl = sl.step_by(1.0 / p.steps as f64);
-                    }
-                    if ui.add(sl).changed() {
-                        p.value = v as f64;
-                        vst.control.set_parameter(p.id, p.value);
-                        match parametros.iter_mut().find(|(id, _)| *id == p.id) {
-                            Some(e) => e.1 = p.value,
-                            None => parametros.push((p.id, p.value)),
-                        }
+fn readout(ui: &mut egui::Ui, value: &str, label: &str, col: Color32) -> egui::Response {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(RichText::new(value).font(display(20.0)).color(col));
+        ui.label(RichText::new(label).small().color(INK_MUTED));
+    })
+    .response
+}
+
+/// Cor da faixa e nome do tipo de cada bloco.
+fn category(kind: &SlotKind) -> (Color32, &'static str) {
+    match kind {
+        SlotKind::Nativo { efeito } => match efeito {
+            BuiltinKind::Gate | BuiltinKind::Compressor => (STEEL, "Dinâmica"),
+            BuiltinKind::Drive => (BRASS, "Pedal de ganho"),
+            BuiltinKind::Eq | BuiltinKind::Gain => (STEEL, "Tom e volume"),
+            BuiltinKind::CabSim => (COPPER, "Caixa por filtros"),
+            BuiltinKind::Chorus => (PATINA, "Modulação"),
+            BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA, "Ambiência"),
+        },
+        SlotKind::Nam { .. } => (BRASS, "Amplificador NAM"),
+        SlotKind::Ir { .. } => (COPPER, "Caixa por IR"),
+        SlotKind::Vst3 { .. } => (INK_MUTED, "Plugin VST3"),
+    }
+}
+
+fn pedal_name(kind: &SlotKind) -> String {
+    let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
+    match kind {
+        SlotKind::Nativo { efeito } => efeito.label().into(),
+        SlotKind::Nam { arquivo } | SlotKind::Ir { arquivo } | SlotKind::Vst3 { arquivo, .. } => stem(arquivo),
+    }
+}
+
+/// Terminal de entrada/saída nas pontas da pedaleira, com LED de nível.
+fn terminal(ui: &mut egui::Ui, label: &str, db: f32) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 120.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 8.0, PANEL);
+    p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, PLATE), StrokeKind::Inside);
+    p.text(pos2(rect.center().x, rect.top() + 18.0), Align2::CENTER_CENTER, label, FontId::proportional(13.0), INK_MUTED);
+    let led = pos2(rect.center().x, rect.bottom() - 22.0);
+    let col = if db > -3.0 { SIGNAL } else if db > -12.0 { BRASS } else { PATINA };
+    let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0);
+    p.circle_filled(led, 9.0 * a.max(0.01), dim(col, 0.25 * a));
+    p.circle_filled(led, 4.0, if a > 0.05 { col } else { dim(col, 0.15) });
+    rect
+}
+
+/// Desenha um pedal na pedaleira. Devolve o retângulo e a ação do usuário.
+fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool) -> (Rect, Option<Act>) {
+    let (accent, kind_label) = category(&s.spec.kind);
+    let defs = s.spec.kind.defs();
+    let knob_ids: Vec<usize> = defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| matches!(d.kind, ParamKind::Linear | ParamKind::Log))
+        .map(|(k, _)| k)
+        .take(4)
+        .collect();
+    let big = matches!(s.spec.kind, SlotKind::Nam { .. } | SlotKind::Ir { .. });
+    let w = if big { 196.0 } else { 176.0 };
+    let (rect, bg) = ui.allocate_exact_size(vec2(w, 300.0), Sense::click());
+    let on = !s.shared.bypassed();
+    let mut act = None;
+    if bg.clicked() {
+        act = Some(Act::Select);
+    }
+
+    let p = ui.painter().clone();
+    // Sombra, chapa e borda iluminada em cima (sugere metal dobrado).
+    p.rect_filled(rect.translate(vec2(0.0, 4.0)), 12.0, dim(Color32::BLACK, 0.35));
+    p.rect_filled(rect, 12.0, PLATE);
+    p.line_segment([rect.left_top() + vec2(12.0, 0.8), rect.right_top() + vec2(-12.0, 0.8)], Stroke::new(1.2_f32, PLATE_HI));
+    let stripe = Rect::from_min_size(rect.left_top() + vec2(14.0, 12.0), vec2(w - 28.0, 4.0));
+    p.rect_filled(stripe, 2.0, if on { accent } else { dim(accent, 0.3) });
+    for c in [rect.left_top() + vec2(8.0, 8.0), rect.right_top() + vec2(-8.0, 8.0), rect.left_bottom() + vec2(8.0, -8.0), rect.right_bottom() + vec2(-8.0, -8.0)] {
+        widgets::screw(&p, c);
+    }
+    let outline = if selected { Stroke::new(2.0_f32, PATINA) } else if bg.hovered() { Stroke::new(1.0_f32, dim(PATINA, 0.5)) } else { Stroke::new(1.0_f32, dim(Color32::BLACK, 0.4)) };
+    p.rect_stroke(rect, 12.0, outline, StrokeKind::Outside);
+
+    // Nome e tipo
+    let name = pedal_name(&s.spec.kind);
+    let name = if name.chars().count() > 18 { format!("{}…", name.chars().take(17).collect::<String>()) } else { name };
+    p.text(pos2(rect.center().x, rect.top() + 32.0), Align2::CENTER_CENTER, name, display(17.0), if on { INK } else { INK_MUTED });
+    p.text(pos2(rect.center().x, rect.top() + 50.0), Align2::CENTER_CENTER, kind_label, FontId::proportional(11.5), INK_MUTED);
+
+    let inner = Rect::from_min_max(rect.left_top() + vec2(8.0, 62.0), rect.right_bottom() - vec2(8.0, 8.0));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Center)));
+    child.spacing_mut().item_spacing = vec2(2.0, 0.0);
+    let warn = s.error.is_some() || s.warning.is_some();
+    if knob_ids.is_empty() {
+        let msg = match &s.vst {
+            Some(v) => format!("{} parâmetros\nabra para editar", v.params.len()),
+            None if matches!(s.spec.kind, SlotKind::Vst3 { .. }) => "Carrega ao ligar".to_string(),
+            None => String::new(),
+        };
+        child.add_space(40.0);
+        child.label(RichText::new(msg).small().color(INK_MUTED));
+        child.add_space(child.available_height() - 54.0);
+    } else {
+        for row in knob_ids.chunks(2) {
+            child.horizontal(|ui| {
+                let total = row.len() as f32 * 78.0 + 2.0;
+                ui.add_space(((inner.width() - total) / 2.0).max(0.0));
+                for &k in row {
+                    let d = &defs[k];
+                    let mut v = s.shared.p(k);
+                    if widgets::knob(ui, egui::Id::new(("pk", i, k)), d, &mut v, 40.0, accent).changed() {
+                        s.shared.params[k].set(v);
                     }
                 }
             });
+        }
+        
+    }
+    child.with_layout(Layout::bottom_up(Align::Center), |ui| {
+        if widgets::footswitch(ui, on, accent).clicked() {
+            act = Some(Act::Toggle);
+        }
+    });
+    if warn {
+        let c = rect.right_top() + vec2(-22.0, 32.0);
+        p.circle_filled(c, 7.0, if s.error.is_some() { SIGNAL } else { BRASS });
+        p.text(c, Align2::CENTER_CENTER, "!", display(13.0), BG);
+    }
+    (rect, act)
+}
+
+fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32) {
+    let defs = s.spec.kind.defs();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(18.0, 12.0);
+        for (k, d) in defs.iter().enumerate() {
+            if matches!(d.kind, ParamKind::Linear | ParamKind::Log) {
+                let mut v = s.shared.p(k);
+                if widgets::knob(ui, egui::Id::new(("ik", i, k)), d, &mut v, 58.0, accent).changed() {
+                    s.shared.params[k].set(v);
+                }
+            }
+        }
+    });
+    for (k, d) in defs.iter().enumerate() {
+        match d.kind {
+            ParamKind::Toggle => {
+                ui.horizontal(|ui| {
+                    let mut b = s.shared.p(k) > 0.5;
+                    if widgets::toggle(ui, &mut b, d.name, accent).changed() {
+                        s.shared.params[k].set(if b { 1.0 } else { 0.0 });
+                    }
+                });
+            }
+            ParamKind::Choice(opts) => {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(d.name).color(INK_MUTED));
+                    let mut idx = (s.shared.p(k).round() as usize).min(opts.len() - 1);
+                    if widgets::segmented(ui, opts, &mut idx, accent) {
+                        s.shared.params[k].set(idx as f32);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(vst) = s.vst.as_mut() {
+        let SlotKind::Vst3 { parametros, .. } = &mut s.spec.kind else { return };
+        ui.add_space(6.0);
+        ui.label(RichText::new(format!("Parâmetros do plugin ({})", vst.params.len())).color(INK_MUTED));
+        egui::Grid::new(("vstgrid", i)).num_columns(2).spacing([16.0, 6.0]).striped(false).show(ui, |ui| {
+            for p in vst.params.iter_mut() {
+                ui.label(format!("{} {}", p.name, p.unit).trim().to_string());
+                let mut v = p.value as f32;
+                let mut sl = egui::Slider::new(&mut v, 0.0..=1.0).show_value(true);
+                if p.steps > 0 {
+                    sl = sl.step_by(1.0 / p.steps as f64);
+                }
+                if ui.add(sl).changed() {
+                    p.value = v as f64;
+                    vst.control.set_parameter(p.id, p.value);
+                    match parametros.iter_mut().find(|(id, _)| *id == p.id) {
+                        Some(e) => e.1 = p.value,
+                        None => parametros.push((p.id, p.value)),
+                    }
+                }
+                ui.end_row();
+            }
         });
     }
 }
 
-fn meter(ui: &mut egui::Ui, label: &str, db: f32) {
-    let frac = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
-    let col = if db > -1.0 { Color32::RED } else if db > -12.0 { Color32::YELLOW } else { Color32::from_rgb(80, 200, 120) };
-    ui.label(label);
-    ui.add(egui::ProgressBar::new(frac).desired_width(110.0).fill(col).text(if db < -59.0 { "-∞".into() } else { format!("{db:.0} dB") }));
-}
-
 fn short(s: &str) -> String {
-    if s.chars().count() > 34 {
-        format!("{}…", s.chars().take(33).collect::<String>())
+    if s.chars().count() > 40 {
+        format!("{}…", s.chars().take(39).collect::<String>())
     } else {
         s.to_string()
     }
@@ -665,12 +977,24 @@ fn default_vst3_dir() -> Option<PathBuf> {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll();
-        egui::Panel::top("top").show_inside(ui, |ui| self.ui_top(ui));
-        egui::Panel::left("side").default_size(300.0).resizable(true).show_inside(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.ui_side(ui));
-        });
-        egui::CentralPanel::default().show_inside(ui, |ui| self.ui_chain(ui));
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
+        egui::Panel::top("top")
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(18, 10)))
+            .show_inside(ui, |ui| self.ui_top(ui));
+        egui::Panel::bottom("bottom")
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(18, 6)))
+            .show_inside(ui, |ui| self.ui_bottom(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 16)))
+            .show_inside(ui, |ui| {
+                if self.show_tuner {
+                    self.ui_tuner(ui);
+                }
+                self.ui_board(ui);
+                self.ui_inspector(ui);
+            });
+        let ctx = ui.ctx().clone();
+        self.ui_device_window(&ctx);
+        ctx.request_repaint_after(Duration::from_millis(33));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

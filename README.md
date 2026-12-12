@@ -1,5 +1,7 @@
 # Corrosion 🎸
 
+![Interface do Corrosion](docs/interface.png)
+
 Rig de guitarra em tempo real escrito em Rust: você liga a guitarra na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**.
 
 ## Download (Windows)
@@ -54,11 +56,13 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 
 ## Como usar
 
-1. **Placa de som** (painel esquerdo): escolha driver, entrada, o **canal onde a guitarra está ligado**, saída, taxa (**48000 Hz**, que é a taxa da maioria dos `.nam`) e buffer (comece com 128; desça para 64 ou 32 se o PC aguentar).
-2. Clique em **▶ Ligar**.
-3. Monte a cadeia: **➕ Amp NAM**, **➕ Caixa IR**, **➕ Plugin VST3** ou **➕ Efeito nativo**. Dá para adicionar, remover, reordenar (⬆⬇) e ligar/desligar blocos com o som rodando.
-4. Ajuste o **ganho de entrada** para o medidor de entrada bater perto de −12 dB nas palhetadas fortes.
-5. **Salvar** guarda tudo num `.json`; caminhos relativos no preset são relativos à pasta do próprio preset.
+1. Clique em **Placa de som** (canto superior direito): escolha driver, entrada, o **canal onde o instrumento está ligado**, saída, taxa (**48000 Hz**, a taxa da maioria dos `.nam`) e buffer (comece com 128; desça para 64 ou 32 se o PC aguentar). Clique em **Aplicar**.
+2. Clique em **Ligar**.
+3. A cadeia aparece como uma **pedaleira**: o sinal vai da Entrada, à esquerda, até a Saída, à direita. Use **Adicionar** para colocar um amp NAM, uma caixa por IR, um plugin VST3 ou um efeito do Corrosion.
+4. Gire os knobs arrastando para cima ou para baixo, ou com a roda do mouse. **Shift** dá ajuste fino e **duplo clique** volta ao valor padrão. O footswitch liga e desliga o pedal.
+5. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, e também para mover ou remover o pedal.
+6. Ajuste o **Ganho** (no topo) para o medidor de entrada chegar perto do amarelo nas palhetadas fortes. O **Volume** vai até +36 dB; o limitador de proteção (na janela da placa de som) segura picos acima de −1 dBFS.
+7. **Salvar** guarda tudo num `.json`. Caminhos relativos no preset valem a partir da pasta do próprio preset.
 
 Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
 
@@ -76,7 +80,7 @@ corrosion --render di.wav saida.wav meu.json  # processa um arquivo (testar timb
 A latência mostrada é `buffer de entrada + buffer de saída + margem`. Com buffer 64 e margem 32 a 48 kHz ficam cerca de 3,3 ms, mais 1–2 ms do conversor da placa. Abaixo de ~10 ms a maioria das pessoas não percebe.
 
 - Use ASIO (Windows) ou JACK (Linux). WASAPI e ALSA puro ficam mais altos.
-- **Margem**: amostras extras entre entrada e saída. Deixe em 0–32; só aumente se ouvir estalos.
+- **Margem** (janela Placa de som): amostras extras entre entrada e saída. Deixe em 0–32; só aumente se ouvir estalos.
 - **DSP %** perto de 100% ou o contador de **falhas** subindo = estalos. Aumente o buffer, ou troque o modelo NAM por um "lite"/"feather".
 - Plugins VST3 que declaram latência própria aparecem com o número de amostras no título do bloco.
 
@@ -93,7 +97,9 @@ Estrutura:
 
 ```
 src/main.rs          linha de comando
-src/gui.rs           interface (egui)
+src/gui.rs           interface (egui): pedaleira, inspetor, barra superior
+src/widgets.rs       knob, footswitch, medidor de LEDs, cabos
+src/theme.rs         cores e fontes (Barlow Semi Condensed, licença OFL)
 src/engine.rs        streams da placa, cadeia em tempo real, limitador, medidores
 src/chain.rs         preset (JSON) e carregadores: .nam, .wav (IR), .vst3
 src/dsp/effects.rs   efeitos nativos

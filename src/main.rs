@@ -14,7 +14,9 @@ mod dsp;
 mod engine;
 mod gui;
 mod params;
+mod theme;
 mod tuner;
+mod widgets;
 
 use anyhow::{bail, Result};
 use chain::{build_slot, read_wav, Preset};
@@ -50,10 +52,13 @@ fn main() -> Result<()> {
 
 fn run_gui(preset: Preset, path: Option<PathBuf>) -> Result<()> {
     let opts = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1180.0, 780.0]).with_title("Corrosion"),
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1320.0, 820.0]).with_min_inner_size([900.0, 600.0]).with_title("Corrosion"),
         ..Default::default()
     };
-    eframe::run_native("Corrosion", opts, Box::new(move |_cc| Ok(Box::new(gui::App::new(preset, path)))))
+    eframe::run_native("Corrosion", opts, Box::new(move |cc| {
+        theme::install(&cc.egui_ctx);
+        Ok(Box::new(gui::App::new(preset, path)))
+    }))
         .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
