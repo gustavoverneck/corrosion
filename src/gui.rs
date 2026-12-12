@@ -361,6 +361,13 @@ impl App {
                 let cpu_col = if self.cpu > 0.8 { SIGNAL } else if self.cpu > 0.5 { BRASS } else { INK };
                 readout(ui, &format!("{:.0}%", self.cpu * 100.0), "processamento", cpu_col)
                     .on_hover_text("Tempo de processamento dividido pelo tempo disponível em cada buffer. Acima de 100% o som estala.");
+                if self.cfg.host.eq_ignore_ascii_case("wasapi") {
+                    readout(ui, "WASAPI", "latência alta", BRASS).on_hover_text(
+                        "O WASAPI compartilhado do Windows trabalha em blocos de ~10 ms e ignora o buffer escolhido. \
+                         Para tocar com latência baixa, use a versão ASIO do Corrosion com o driver ASIO da sua placa \
+                         (ou FlexASIO/ASIO4ALL se a placa não tiver um).",
+                    );
+                }
                 let x = self.stats.xruns.load(Ordering::Relaxed);
                 if x > 0 {
                     readout(ui, &x.to_string(), "falhas", BRASS)

@@ -1,6 +1,6 @@
 [package]
 name = "corrosion"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "Corrosion: guitarra em tempo real no PC — NAM (.nam), IR (.wav), plugins VST3 e efeitos nativos, com foco em baixa latência"
 license = "MIT"

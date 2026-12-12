@@ -293,7 +293,9 @@ pub struct Running {
 impl Running {
     /// Latência estimada ida e volta (sem contar o conversor da placa), em ms.
     pub fn latency_ms(&self, safety: usize, callback_frames: u32) -> f32 {
-        let buf = self.buffer.unwrap_or(callback_frames).max(1) as f32;
+        // Usa o tamanho real dos blocos: o WASAPI compartilhado ignora o buffer
+        // pedido e trabalha em períodos de ~10 ms.
+        let buf = if callback_frames > 0 { callback_frames } else { self.buffer.unwrap_or(256) }.max(1) as f32;
         (2.0 * buf + safety as f32) * 1000.0 / self.sample_rate as f32
     }
 }
