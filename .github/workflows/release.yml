@@ -37,15 +37,22 @@ jobs:
         with:
           key: ${{ matrix.variant }}
 
-      # O SDK ASIO atual inclui "host/pc/asiolist.h" a partir da raiz do SDK,
-      # mas o build do asio-sys só passa as subpastas. Adiciona a raiz.
-      - name: Ajustes para ASIO
+      # Baixa o SDK ASIO da Steinberg e aponta o asio-sys para ele. O SDK atual
+      # inclui "host/pc/asiolist.h" a partir da raiz, que o asio-sys não passa.
+      - name: SDK ASIO
         if: matrix.variant == 'asio'
         shell: pwsh
         run: |
+          $zip = "$env:RUNNER_TEMP\asiosdk.zip"
+          Invoke-WebRequest -Uri "https://www.steinberg.net/asiosdk" -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\asiosdk" -Force
+          $sdk = (Get-ChildItem "$env:RUNNER_TEMP\asiosdk" -Recurse -Filter asiodrivers.h | Select-Object -First 1).Directory.Parent.FullName
+          if (-not $sdk) { throw "asiodrivers.h não encontrado no SDK" }
+          Write-Host "SDK em $sdk"
+          "CPAL_ASIO_DIR=$sdk" >> $env:GITHUB_ENV
+          "CXXFLAGS=/I$sdk" >> $env:GITHUB_ENV
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$sdk" >> $env:GITHUB_ENV
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
-          "CXXFLAGS=/I$env:TEMP\asio_sdk" >> $env:GITHUB_ENV
-          "BINDGEN_EXTRA_CLANG_ARGS=-I$env:TEMP\asio_sdk" >> $env:GITHUB_ENV
 
       - name: Testes
         if: matrix.variant == 'wasapi'
