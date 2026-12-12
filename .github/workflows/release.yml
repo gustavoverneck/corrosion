@@ -51,7 +51,9 @@ jobs:
           Write-Host "SDK em $sdk"
           "CPAL_ASIO_DIR=$sdk" >> $env:GITHUB_ENV
           "CXXFLAGS=/I$sdk" >> $env:GITHUB_ENV
-          "BINDGEN_EXTRA_CLANG_ARGS=-I$sdk" >> $env:GITHUB_ENV
+          # bindgen lê esta variável como linha de comando (barra invertida vira escape): usar "/".
+          $sdkf = $sdk -replace '\\', '/'
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$sdkf -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" >> $env:GITHUB_ENV
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
       - name: Testes
