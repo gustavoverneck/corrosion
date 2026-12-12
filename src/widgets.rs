@@ -19,11 +19,27 @@ fn from_norm(d: &ParamDef, n: f32) -> f32 {
     let n = n.clamp(0.0, 1.0);
     match d.kind {
         ParamKind::Log if d.min > 0.0 => d.min * (d.max / d.min).powf(n),
+        ParamKind::Steps => (d.min + n * (d.max - d.min)).round(),
         _ => d.min + n * (d.max - d.min),
     }
 }
 
 pub fn format_value(d: &ParamDef, v: f32) -> String {
+    if d.kind == ParamKind::Steps {
+        let n = v.round() as i32;
+        return if d.unit == "st" {
+            match n {
+                0 => "afinação normal".into(),
+                1 | -1 => format!("{n:+} semitom"),
+                _ => format!("{n:+} semitons"),
+            }
+        } else {
+            format!("{n} {}", d.unit)
+        };
+    }
+    if d.unit == "cents" {
+        return format!("{v:+.0} cents");
+    }
     let (v, unit) = if d.unit == "Hz" && v >= 1000.0 { (v / 1000.0, "kHz") } else { (v, d.unit) };
     let span = if unit == "kHz" { v } else { (d.max - d.min).abs() };
     let num = if span >= 100.0 || unit == "ms" && v >= 100.0 {
@@ -60,17 +76,37 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
     let mut n = to_norm(d, *value);
     let old = *value;
 
+    // Posição contínua guardada entre quadros: knobs de passos inteiros precisam
+    // acumular o arrasto, senão movimentos pequenos nunca chegam ao próximo passo.
+    let mem_id = resp.id.with("norm");
+    if resp.drag_started() {
+        ui.data_mut(|m| m.insert_temp(mem_id, n));
+    }
     if resp.dragged() {
         let fine = ui.input(|i| i.modifiers.shift);
         let k = if fine { 0.0015 } else { 0.006 };
-        n = (n - resp.drag_delta().y * k + resp.drag_delta().x * k * 0.5).clamp(0.0, 1.0);
-        *value = from_norm(d, n);
+        let mut acc = ui.data(|m| m.get_temp::<f32>(mem_id)).unwrap_or(n);
+        acc = (acc - resp.drag_delta().y * k + resp.drag_delta().x * k * 0.5).clamp(0.0, 1.0);
+        ui.data_mut(|m| m.insert_temp(mem_id, acc));
+        *value = from_norm(d, acc);
+        n = to_norm(d, *value);
     }
     if resp.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll != 0.0 {
-            n = (n + scroll * 0.0015).clamp(0.0, 1.0);
-            *value = from_norm(d, n);
+            if d.kind == ParamKind::Steps {
+                // Roda do mouse: um passo por "clique" da roda.
+                let acc = ui.data(|m| m.get_temp::<f32>(mem_id.with("wheel"))).unwrap_or(0.0) + scroll;
+                let steps = (acc / 40.0).trunc();
+                ui.data_mut(|m| m.insert_temp(mem_id.with("wheel"), acc - steps * 40.0));
+                if steps != 0.0 {
+                    *value = (*value + steps).clamp(d.min, d.max);
+                }
+            } else {
+                n = (n + scroll * 0.0015).clamp(0.0, 1.0);
+                *value = from_norm(d, n);
+            }
+            n = to_norm(d, *value);
         }
     }
     if resp.double_clicked() {
@@ -88,7 +124,7 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
     // trilho do arco
     p.add(Shape::line(arc_points(c, r, SWEEP_START, SWEEP_START + SWEEP), Stroke::new(3.0_f32, WELL)));
     // arco do valor (bipolar começa no centro)
-    let bipolar = d.min < 0.0 && d.max > 0.0 && d.kind == ParamKind::Linear;
+    let bipolar = d.min < 0.0 && d.max > 0.0 && matches!(d.kind, ParamKind::Linear | ParamKind::Steps);
     let a_val = SWEEP_START + SWEEP * n;
     let a_ref = if bipolar { SWEEP_START + SWEEP * to_norm(d, 0.0) } else { SWEEP_START };
     if (a_val - a_ref).abs() > 0.01 {

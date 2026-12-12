@@ -18,10 +18,12 @@ pub enum BuiltinKind {
     Delay,
     Reverb,
     Gain,
+    Pitch,
 }
 
 impl BuiltinKind {
-    pub const ALL: [BuiltinKind; 9] = [
+    pub const ALL: [BuiltinKind; 10] = [
+        BuiltinKind::Pitch,
         BuiltinKind::Gate,
         BuiltinKind::Compressor,
         BuiltinKind::Drive,
@@ -44,6 +46,7 @@ impl BuiltinKind {
             BuiltinKind::Delay => "Delay",
             BuiltinKind::Reverb => "Reverb",
             BuiltinKind::Gain => "Volume",
+            BuiltinKind::Pitch => "Afinação (pitch)",
         }
     }
 
@@ -58,6 +61,7 @@ impl BuiltinKind {
             BuiltinKind::Delay => DELAY,
             BuiltinKind::Reverb => REVERB,
             BuiltinKind::Gain => GAIN,
+            BuiltinKind::Pitch => PITCH,
         }
     }
 
@@ -71,6 +75,7 @@ impl BuiltinKind {
             BuiltinKind::Chorus => Box::new(Chorus::new(sr, shared)),
             BuiltinKind::Delay => Box::new(Delay::new(sr, shared)),
             BuiltinKind::Reverb => Box::new(Reverb::new(sr, shared)),
+            BuiltinKind::Pitch => Box::new(super::pitch::PitchShift::new(sr, shared)),
             BuiltinKind::Gain => Box::new(Gain { shared, g: Smoothed::new(1.0), g2: Smoothed::new(1.0) }),
         }
     }
@@ -126,6 +131,12 @@ const REVERB: &[ParamDef] = &[
     ParamDef::lin("Amortecimento", 0.0, 100.0, 50.0, "%"),
     ParamDef::lin("Mix", 0.0, 100.0, 20.0, "%"),
     ParamDef::lin("Largura", 0.0, 100.0, 100.0, "%"),
+];
+const PITCH: &[ParamDef] = &[
+    ParamDef::steps("Semitons", -12.0, 12.0, -1.0, "st"),
+    ParamDef::lin("Ajuste fino", -50.0, 50.0, 0.0, "cents"),
+    ParamDef::lin("Mix", 0.0, 100.0, 100.0, "%"),
+    ParamDef::choice("Resposta", &["Rápida", "Equilibrada", "Suave"], 1),
 ];
 const GAIN: &[ParamDef] = &[ParamDef::lin("Ganho", -36.0, 24.0, 0.0, "dB")];
 

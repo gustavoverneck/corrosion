@@ -26,6 +26,8 @@ pub enum ParamKind {
     Linear,
     /// Controle contínuo com escala logarítmica (frequências, tempos).
     Log,
+    /// Valores inteiros (ex.: semitons).
+    Steps,
     /// Liga/desliga (0 ou 1).
     Toggle,
     /// Escolha entre opções (valor inteiro 0..n-1).
@@ -48,6 +50,9 @@ impl ParamDef {
     }
     pub const fn log(name: &'static str, min: f32, max: f32, default: f32, unit: &'static str) -> Self {
         Self { name, min, max, default, unit, kind: ParamKind::Log }
+    }
+    pub const fn steps(name: &'static str, min: f32, max: f32, default: f32, unit: &'static str) -> Self {
+        Self { name, min, max, default, unit, kind: ParamKind::Steps }
     }
     pub const fn toggle(name: &'static str, default: bool) -> Self {
         Self { name, min: 0.0, max: 1.0, default: if default { 1.0 } else { 0.0 }, unit: "", kind: ParamKind::Toggle }

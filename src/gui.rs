@@ -187,8 +187,10 @@ impl App {
     }
 
     fn add_slot(&mut self, spec: SlotSpec) {
+        // O pitch shifter soa melhor com o sinal limpo: entra no começo da pedaleira.
+        let first = matches!(spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch });
         let mut ui = UiSlot::idle(spec);
-        let idx = self.slots.len();
+        let idx = if first { 0 } else { self.slots.len() };
         if let Some(sr) = self.running.as_ref().map(|r| r.sample_rate) {
             match build_slot(&ui.spec, sr as f32) {
                 Ok(b) => {
@@ -205,8 +207,8 @@ impl App {
                 }
             }
         }
-        self.slots.push(ui);
-        self.selected = Some(self.slots.len() - 1);
+        self.slots.insert(idx, ui);
+        self.selected = Some(idx);
     }
 
     fn remove_slot(&mut self, i: usize) {
@@ -779,6 +781,7 @@ fn category(kind: &SlotKind) -> (Color32, &'static str) {
             BuiltinKind::Gate | BuiltinKind::Compressor => (STEEL, "Dinâmica"),
             BuiltinKind::Drive => (BRASS, "Pedal de ganho"),
             BuiltinKind::Eq | BuiltinKind::Gain => (STEEL, "Tom e volume"),
+            BuiltinKind::Pitch => (COPPER, "Muda a afinação"),
             BuiltinKind::CabSim => (COPPER, "Caixa por filtros"),
             BuiltinKind::Chorus => (PATINA, "Modulação"),
             BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA, "Ambiência"),
@@ -819,7 +822,7 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool) -> (Rect, 
     let knob_ids: Vec<usize> = defs
         .iter()
         .enumerate()
-        .filter(|(_, d)| matches!(d.kind, ParamKind::Linear | ParamKind::Log))
+        .filter(|(_, d)| matches!(d.kind, ParamKind::Linear | ParamKind::Log | ParamKind::Steps))
         .map(|(k, _)| k)
         .take(4)
         .collect();
@@ -893,12 +896,35 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool) -> (Rect, 
     (rect, act)
 }
 
+/// Notas das 6 cordas (Mi padrão deslocado), ex.: −2 → "D G C F A D".
+fn tuning_names(semis: i32) -> String {
+    const SHARP: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const FLAT: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+    let names = if semis < 0 { FLAT } else { SHARP };
+    [4, 9, 2, 7, 11, 4].iter().map(|&n: &i32| names[(n + semis).rem_euclid(12) as usize]).collect::<Vec<_>>().join(" ")
+}
+
 fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32) {
     let defs = s.spec.kind.defs();
+    if matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch }) {
+        let semis = s.shared.p(0).round() as i32;
+        let txt = if semis == 0 {
+            "Afinação normal (E A D G B E). Gire Semitons para baixar ou subir.".to_string()
+        } else {
+            format!("Com a guitarra em afinação padrão, ela vai soar como {}.", tuning_names(semis))
+        };
+        ui.label(RichText::new(txt).color(INK));
+        ui.label(
+            RichText::new("Deixe este pedal antes do amp: com sinal limpo o resultado é melhor. Acordes muito cheios podem soar com leve ondulação.")
+                .small()
+                .color(INK_MUTED),
+        );
+        ui.add_space(6.0);
+    }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(18.0, 12.0);
         for (k, d) in defs.iter().enumerate() {
-            if matches!(d.kind, ParamKind::Linear | ParamKind::Log) {
+            if matches!(d.kind, ParamKind::Linear | ParamKind::Log | ParamKind::Steps) {
                 let mut v = s.shared.p(k);
                 if widgets::knob(ui, egui::Id::new(("ik", i, k)), d, &mut v, 58.0, accent).changed() {
                     s.shared.params[k].set(v);

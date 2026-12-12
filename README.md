@@ -21,7 +21,7 @@ Baixe o `.exe` na página [Releases](../../releases):
 | **`.wav`** (IR) | caixa/gabinete, microfonação | Padrão universal de IR de caixa. Mono ou estéreo, 16/24/32 bits ou float, qualquer taxa (é reamostrada na carga). |
 | **`.vst3`** | qualquer efeito de terceiros | O formato de plugin mais usado no Windows e no Linux. Funciona com reverbs, delays, compressores e até sims de amp comerciais. |
 
-Efeitos nativos (sem arquivo): Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong) e Reverb.
+Efeitos nativos (sem arquivo): **Afinação (pitch shifter)** para tocar em Eb, D, C… sem mexer nas tarraxas, Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong) e Reverb.
 
 Extras: afinador cromático, medidores de entrada/saída, medidor de carga do DSP, limitador de proteção na saída, presets em JSON.
 
@@ -65,6 +65,12 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 7. **Salvar** guarda tudo num `.json`. Caminhos relativos no preset valem a partir da pasta do próprio preset.
 
 Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
+
+### Mudar a afinação sem mexer na guitarra
+
+Adicione **Afinação (pitch)**: ele entra sozinho no começo da pedaleira, antes do amp, que é onde soa melhor. O knob **Semitons** muda de meio em meio tom (−1 = Eb, −2 = D, −4 = C…) e o painel do pedal mostra as notas de cada corda. **Ajuste fino** corrige em cents (útil para tocar junto com gravações fora do 440 Hz). Com **Mix** abaixo de 100% dá para misturar o som original, por exemplo para dobrar uma oitava.
+
+O pitch shifter usa grãos sobrepostos com alinhamento de fase por correlação: precisão de ±1 cent, cerca de 8 ms de latência extra e consumo baixo de CPU. Notas isoladas, riffs e power chords soam limpos; acordes muito cheios podem ter uma leve ondulação.
 
 ### Linha de comando
 
