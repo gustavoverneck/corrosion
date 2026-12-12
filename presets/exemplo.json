@@ -1,0 +1,13 @@
+{
+  "nome": "Exemplo — troque os arquivos pelos seus",
+  "ganho_entrada_db": 0.0,
+  "volume_saida_db": -6.0,
+  "blocos": [
+    { "tipo": "nativo", "efeito": "Gate", "valores": [-60.0, 80.0] },
+    { "tipo": "nativo", "efeito": "Drive", "valores": [2.0, 6.0, -6.0, 0.0, 120.0], "desligado": true },
+    { "tipo": "nam", "arquivo": "../modelos/meu_amp.nam" },
+    { "tipo": "ir", "arquivo": "../irs/minha_caixa.wav" },
+    { "tipo": "nativo", "efeito": "Delay", "valores": [380.0, 30.0, 25.0, 4000.0, 1.0] },
+    { "tipo": "nativo", "efeito": "Reverb", "valores": [55.0, 50.0, 18.0, 100.0] }
+  ]
+}

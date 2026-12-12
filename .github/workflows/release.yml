@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.variant }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: wasapi
+            features: ""
+          - variant: asio
+            features: "--features asio"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.variant }}
+
+      # O SDK ASIO atual inclui "host/pc/asiolist.h" a partir da raiz do SDK,
+      # mas o build do asio-sys só passa as subpastas. Adiciona a raiz.
+      - name: Ajustes para ASIO
+        if: matrix.variant == 'asio'
+        shell: pwsh
+        run: |
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          "CXXFLAGS=/I$env:TEMP\asio_sdk" >> $env:GITHUB_ENV
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$env:TEMP\asio_sdk" >> $env:GITHUB_ENV
+
+      - name: Testes
+        if: matrix.variant == 'wasapi'
+        run: cargo test --release
+
+      - name: Compilar
+        run: cargo build --release ${{ matrix.features }}
+
+      - name: Empacotar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\corrosion.exe "dist\corrosion-windows-${{ matrix.variant }}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corrosion-windows-${{ matrix.variant }}
+          path: dist/*.exe
+
+      - name: Publicar na release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true

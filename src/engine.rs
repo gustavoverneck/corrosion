@@ -1,0 +1,634 @@
+//! Motor de áudio em tempo real.
+//!
+//! - A entrada da placa é lida num callback e vai para uma fila sem lock (rtrb).
+//! - O callback de saída puxa exatamente o que precisa dessa fila, processa a
+//!   cadeia em blocos de até `MAX_BLOCK` amostras e escreve na placa.
+//! - A interface conversa com a thread de áudio só por filas sem lock e
+//!   atômicos: a thread de áudio nunca espera por nada.
+//! - Blocos removidos voltam para a interface por outra fila, para serem
+//!   liberados fora da thread de áudio.
+
+use crate::dsp::{Processor, Smoothed};
+use crate::params::{db_to_gain, AtomicF32, SlotShared};
+use anyhow::{anyhow, bail, Context, Result};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig, SupportedBufferSize};
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Maior bloco processado de uma vez (callbacks maiores são fatiados).
+pub const MAX_BLOCK: usize = 512;
+const INPUT_RING: usize = 1 << 15;
+const TUNER_RING: usize = 1 << 14;
+
+pub struct Slot {
+    pub proc: Box<dyn Processor>,
+    pub shared: Arc<SlotShared>,
+}
+
+pub enum Cmd {
+    Insert(usize, Slot),
+    Remove(usize),
+    Move(usize, usize),
+    ResetAll,
+}
+
+/// Controles globais (lidos pela thread de áudio).
+pub struct Master {
+    pub in_gain_db: AtomicF32,
+    pub out_gain_db: AtomicF32,
+    pub mute: AtomicBool,
+    pub tuner: AtomicBool,
+    pub limiter: AtomicBool,
+}
+
+impl Master {
+    pub fn new(in_db: f32, out_db: f32) -> Self {
+        Self {
+            in_gain_db: AtomicF32::new(in_db),
+            out_gain_db: AtomicF32::new(out_db),
+            mute: AtomicBool::new(false),
+            tuner: AtomicBool::new(false),
+            limiter: AtomicBool::new(true),
+        }
+    }
+}
+
+/// Medições para a interface.
+#[derive(Default)]
+pub struct Stats {
+    pub in_peak: AtomicF32Default,
+    pub out_peak: AtomicF32Default,
+    pub cpu: AtomicF32Default,
+    pub limit_gain: AtomicF32Default,
+    pub xruns: AtomicU32,
+    pub stream_error: AtomicBool,
+    pub callback_frames: AtomicU32,
+}
+
+/// `AtomicF32` com `Default` (0.0) para facilitar `Stats::default()`.
+pub struct AtomicF32Default(pub AtomicF32);
+impl Default for AtomicF32Default {
+    fn default() -> Self {
+        Self(AtomicF32::new(0.0))
+    }
+}
+impl std::ops::Deref for AtomicF32Default {
+    type Target = AtomicF32;
+    fn deref(&self) -> &AtomicF32 {
+        &self.0
+    }
+}
+
+struct Engine {
+    slots: Vec<Slot>,
+    cmds: Consumer<Cmd>,
+    garbage: Producer<Slot>,
+    tuner: Producer<f32>,
+    master: Arc<Master>,
+    stats: Arc<Stats>,
+    l: Vec<f32>,
+    r: Vec<f32>,
+    in_g: Smoothed,
+    out_g: [Smoothed; 2],
+    lim: f32,
+    lim_rel: f32,
+}
+
+impl Engine {
+    fn apply_cmds(&mut self) {
+        // No máximo 16 comandos por callback, para não pesar.
+        for _ in 0..16 {
+            let Ok(cmd) = self.cmds.pop() else { break };
+            match cmd {
+                Cmd::Insert(i, s) => {
+                    let i = i.min(self.slots.len());
+                    // A capacidade foi reservada antes: não realoca.
+                    self.slots.insert(i, s);
+                }
+                Cmd::Remove(i) => {
+                    if i < self.slots.len() {
+                        let s = self.slots.remove(i);
+                        let _ = self.garbage.push(s);
+                    }
+                }
+                Cmd::Move(from, to) => {
+                    if from < self.slots.len() && to < self.slots.len() {
+                        let s = self.slots.remove(from);
+                        self.slots.insert(to, s);
+                    }
+                }
+                Cmd::ResetAll => self.slots.iter_mut().for_each(|s| s.proc.reset()),
+            }
+        }
+    }
+
+    /// Processa `n` amostras já colocadas em `self.l`.
+    fn process_chunk(&mut self, n: usize) {
+        let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
+        let mut peak_in = 0.0f32;
+        for &x in l.iter() {
+            peak_in = peak_in.max(x.abs());
+        }
+        if self.master.tuner.load(Ordering::Relaxed) {
+            for &x in l.iter() {
+                let _ = self.tuner.push(x);
+            }
+        }
+        self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get()));
+
+        let mut stereo = false;
+        for slot in self.slots.iter_mut() {
+            if !slot.shared.bypassed() {
+                slot.proc.process(l, r, &mut stereo);
+            }
+        }
+        if !stereo {
+            r.copy_from_slice(l);
+        }
+
+        let out = if self.master.mute.load(Ordering::Relaxed) { 0.0 } else { db_to_gain(self.master.out_gain_db.get()) };
+        self.out_g[0].apply(l, out);
+        self.out_g[1].apply(r, out);
+
+        // Limitador de proteção (-1 dBFS) + corte final em ±1: protege ouvidos e alto-falantes.
+        let mut peak_out = 0.0f32;
+        let mut min_g = 1.0f32;
+        if self.master.limiter.load(Ordering::Relaxed) {
+            const CEIL: f32 = 0.891;
+            for i in 0..n {
+                let pk = l[i].abs().max(r[i].abs());
+                let need = if pk > CEIL { CEIL / pk } else { 1.0 };
+                self.lim = if need < self.lim { need } else { need + (self.lim - need) * self.lim_rel };
+                min_g = min_g.min(self.lim);
+                l[i] = (l[i] * self.lim).clamp(-1.0, 1.0);
+                r[i] = (r[i] * self.lim).clamp(-1.0, 1.0);
+                peak_out = peak_out.max(l[i].abs()).max(r[i].abs());
+            }
+        } else {
+            for i in 0..n {
+                l[i] = l[i].clamp(-1.0, 1.0);
+                r[i] = r[i].clamp(-1.0, 1.0);
+                peak_out = peak_out.max(l[i].abs()).max(r[i].abs());
+            }
+        }
+        // Higieniza NaN (plugin com defeito não pode estourar a placa).
+        if !peak_out.is_finite() {
+            l.fill(0.0);
+            r.fill(0.0);
+            peak_out = 0.0;
+        }
+        let s = &self.stats;
+        s.in_peak.set(s.in_peak.get().max(peak_in));
+        s.out_peak.set(s.out_peak.get().max(peak_out));
+        s.limit_gain.set(s.limit_gain.get().min(min_g));
+    }
+}
+
+// ---------------------------------------------------------------- dispositivos
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceConfig {
+    pub host: String,
+    pub input: String,
+    pub output: String,
+    /// Canal da entrada onde a guitarra está ligada (0 = primeiro).
+    pub input_channel: usize,
+    pub sample_rate: u32,
+    /// Tamanho do buffer em amostras (0 = padrão do driver).
+    pub buffer: u32,
+    /// Amostras extras na fila entre entrada e saída (sobe se ouvir estalos).
+    pub safety: usize,
+}
+
+impl Default for DeviceConfig {
+    fn default() -> Self {
+        let host = cpal::default_host();
+        Self {
+            host: host.id().name().to_string(),
+            input: host.default_input_device().map(|d| d.to_string()).unwrap_or_default(),
+            output: host.default_output_device().map(|d| d.to_string()).unwrap_or_default(),
+            input_channel: 0,
+            sample_rate: 48000,
+            buffer: 128,
+            safety: 32,
+        }
+    }
+}
+
+pub fn host_names() -> Vec<String> {
+    cpal::available_hosts().into_iter().map(|h| h.name().to_string()).collect()
+}
+
+fn host_by_name(name: &str) -> Result<cpal::Host> {
+    let id = cpal::available_hosts()
+        .into_iter()
+        .find(|h| h.name() == name)
+        .ok_or_else(|| anyhow!("driver de áudio '{name}' indisponível"))?;
+    Ok(cpal::host_from_id(id)?)
+}
+
+pub struct DeviceList {
+    pub inputs: Vec<(String, u16)>,
+    pub outputs: Vec<String>,
+}
+
+pub fn list_devices(host: &str) -> Result<DeviceList> {
+    let host = host_by_name(host)?;
+    let inputs = host
+        .input_devices()?
+        .map(|d| {
+            let ch = d.default_input_config().map(|c| c.channels()).unwrap_or(1);
+            (d.to_string(), ch)
+        })
+        .collect();
+    let outputs = host.output_devices()?.map(|d| d.to_string()).collect();
+    Ok(DeviceList { inputs, outputs })
+}
+
+fn find_device(host: &cpal::Host, name: &str, input: bool) -> Result<cpal::Device> {
+    let mut list = if input { host.input_devices()?.collect::<Vec<_>>() } else { host.output_devices()?.collect() };
+    if let Some(i) = list.iter().position(|d| d.to_string() == name) {
+        return Ok(list.swap_remove(i));
+    }
+    let def = if input { host.default_input_device() } else { host.default_output_device() };
+    def.ok_or_else(|| anyhow!("nenhum dispositivo de {} encontrado", if input { "entrada" } else { "saída" }))
+}
+
+/// Configuração escolhida para uma direção (entrada ou saída).
+struct DirConfig {
+    channels: u16,
+    format: SampleFormat,
+    buffer: SupportedBufferSize,
+}
+
+fn dir_config(dev: &cpal::Device, input: bool, sr: u32) -> Option<DirConfig> {
+    let ranges: Vec<_> = if input { dev.supported_input_configs().ok()?.collect() } else { dev.supported_output_configs().ok()?.collect() };
+    let def = if input { dev.default_input_config().ok() } else { dev.default_output_config().ok() };
+    let fits = |r: &&cpal::SupportedStreamConfigRange| r.min_sample_rate() <= sr && sr <= r.max_sample_rate();
+    // Preferência: mesmo nº de canais do padrão; formato f32; depois qualquer um.
+    let def_ch = def.as_ref().map(|d| d.channels()).unwrap_or(2);
+    let pick = ranges
+        .iter()
+        .filter(fits)
+        .min_by_key(|r| (r.channels() != def_ch, r.sample_format() != SampleFormat::F32, r.channels()))?;
+    Some(DirConfig { channels: pick.channels(), format: pick.sample_format(), buffer: *pick.buffer_size() })
+}
+
+/// Resultado de `start`: mantém as streams vivas e os canais de controle.
+pub struct Running {
+    _input: cpal::Stream,
+    _output: cpal::Stream,
+    pub cmds: Producer<Cmd>,
+    pub garbage: Consumer<Slot>,
+    pub tuner: Consumer<f32>,
+    pub sample_rate: u32,
+    pub buffer: Option<u32>,
+    pub in_channels: u16,
+    pub out_channels: u16,
+}
+
+impl Running {
+    /// Latência estimada ida e volta (sem contar o conversor da placa), em ms.
+    pub fn latency_ms(&self, safety: usize, callback_frames: u32) -> f32 {
+        let buf = self.buffer.unwrap_or(callback_frames).max(1) as f32;
+        (2.0 * buf + safety as f32) * 1000.0 / self.sample_rate as f32
+    }
+}
+
+/// Escolhe a taxa de amostragem que entrada e saída aceitam (tenta a pedida, depois 48k e 44.1k).
+pub fn resolve_sample_rate(cfg: &DeviceConfig) -> Result<u32> {
+    let host = host_by_name(&cfg.host)?;
+    let ind = find_device(&host, &cfg.input, true)?;
+    let outd = find_device(&host, &cfg.output, false)?;
+    for sr in [cfg.sample_rate, 48000, 44100, 96000] {
+        if dir_config(&ind, true, sr).is_some() && dir_config(&outd, false, sr).is_some() {
+            return Ok(sr);
+        }
+    }
+    bail!("entrada e saída não têm taxa de amostragem em comum")
+}
+
+/// Abre a placa e começa a tocar a cadeia `slots` (já construída na taxa `sr`).
+pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>, stats: Arc<Stats>) -> Result<Running> {
+    let host = host_by_name(&cfg.host)?;
+    let ind = find_device(&host, &cfg.input, true)?;
+    let outd = find_device(&host, &cfg.output, false)?;
+    let ic = dir_config(&ind, true, sr).ok_or_else(|| anyhow!("entrada não aceita {sr} Hz"))?;
+    let oc = dir_config(&outd, false, sr).ok_or_else(|| anyhow!("saída não aceita {sr} Hz"))?;
+
+    let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
+    let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
+    let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
+
+    let mut chain = Vec::with_capacity(128);
+    chain.extend(slots);
+    let engine = Engine {
+        slots: chain,
+        cmds: cmd_cons,
+        garbage: gb_prod,
+        tuner: tu_prod,
+        master: master.clone(),
+        stats: stats.clone(),
+        l: vec![0.0; MAX_BLOCK],
+        r: vec![0.0; MAX_BLOCK],
+        in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
+        out_g: [Smoothed::new(0.0); 2],
+        lim: 1.0,
+        lim_rel: crate::dsp::time_coef(80.0, sr as f32),
+    };
+
+    let buffer_for = |b: &SupportedBufferSize| -> cpal::BufferSize {
+        if cfg.buffer == 0 {
+            return cpal::BufferSize::Default;
+        }
+        match *b {
+            SupportedBufferSize::Range { min, max } => cpal::BufferSize::Fixed(cfg.buffer.clamp(min, max)),
+            SupportedBufferSize::Unknown => cpal::BufferSize::Fixed(cfg.buffer),
+        }
+    };
+    let in_conf = StreamConfig { channels: ic.channels, sample_rate: sr, buffer_size: buffer_for(&ic.buffer) };
+    let out_conf = StreamConfig { channels: oc.channels, sample_rate: sr, buffer_size: buffer_for(&oc.buffer) };
+    let sel = cfg.input_channel.min(ic.channels as usize - 1);
+
+    let err_stats = stats.clone();
+    let on_err = move |e: cpal::Error| {
+        eprintln!("erro na stream de áudio: {e}");
+        err_stats.stream_error.store(true, Ordering::Relaxed);
+    };
+
+    // Alguns drivers recusam buffer fixo: nesse caso tenta de novo com o padrão.
+    let (mut in_conf, mut out_conf) = (in_conf, out_conf);
+    let (input, in_cons) = match open_input(&ind, ic.format, &in_conf, sel, on_err.clone()) {
+        Ok(v) => v,
+        Err(e) if matches!(in_conf.buffer_size, cpal::BufferSize::Fixed(_)) => {
+            eprintln!("buffer fixo recusado na entrada ({e}); usando o padrão do driver");
+            in_conf.buffer_size = cpal::BufferSize::Default;
+            open_input(&ind, ic.format, &in_conf, sel, on_err.clone()).context("abrindo a entrada")?
+        }
+        Err(e) => return Err(e).context("abrindo a entrada"),
+    };
+
+    // O estado da saída é entregue ao callback por uma fila depois que a stream
+    // abre; assim uma tentativa que falha não perde a cadeia.
+    let mut state = Some(Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32 }));
+    let (output, mut handoff) = match open_output(&outd, oc.format, &out_conf, on_err.clone()) {
+        Ok(v) => v,
+        Err(e) if matches!(out_conf.buffer_size, cpal::BufferSize::Fixed(_)) => {
+            eprintln!("buffer fixo recusado na saída ({e}); usando o padrão do driver");
+            out_conf.buffer_size = cpal::BufferSize::Default;
+            open_output(&outd, oc.format, &out_conf, on_err).context("abrindo a saída")?
+        }
+        Err(e) => return Err(e).context("abrindo a saída"),
+    };
+    let _ = handoff.push(state.take().expect("estado"));
+
+    input.play().context("iniciando a entrada")?;
+    output.play().context("iniciando a saída")?;
+
+    Ok(Running {
+        _input: input,
+        _output: output,
+        cmds: cmd_prod,
+        garbage: gb_cons,
+        tuner: tu_cons,
+        sample_rate: sr,
+        buffer: match out_conf.buffer_size {
+            cpal::BufferSize::Fixed(n) => Some(n),
+            cpal::BufferSize::Default => None,
+        },
+        in_channels: ic.channels,
+        out_channels: oc.channels,
+    })
+}
+
+fn open_input(
+    dev: &cpal::Device,
+    fmt: SampleFormat,
+    conf: &StreamConfig,
+    sel: usize,
+    on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
+) -> Result<(cpal::Stream, Consumer<f32>)> {
+    let (prod, cons) = RingBuffer::<f32>::new(INPUT_RING);
+    Ok((build_input_any(dev, fmt, conf, sel, prod, on_err)?, cons))
+}
+
+type Handoff = Producer<Box<OutState>>;
+
+fn open_output(
+    dev: &cpal::Device,
+    fmt: SampleFormat,
+    conf: &StreamConfig,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<(cpal::Stream, Handoff)> {
+    let (prod, cons) = RingBuffer::<Box<OutState>>::new(1);
+    Ok((build_output_any(dev, fmt, conf, cons, on_err)?, prod))
+}
+
+fn build_input_any(
+    dev: &cpal::Device,
+    fmt: SampleFormat,
+    conf: &StreamConfig,
+    sel: usize,
+    prod: Producer<f32>,
+    on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
+) -> Result<cpal::Stream> {
+    Ok(match fmt {
+        SampleFormat::F32 => build_input::<f32>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::I16 => build_input::<i16>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::I32 => build_input::<i32>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::U16 => build_input::<u16>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::F64 => build_input::<f64>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::I8 => build_input::<i8>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::U8 => build_input::<u8>(dev, conf, sel, prod, on_err)?,
+        other => bail!("formato de entrada não suportado: {other:?}"),
+    })
+}
+
+fn build_input<T>(
+    dev: &cpal::Device,
+    conf: &StreamConfig,
+    sel: usize,
+    mut prod: Producer<f32>,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let ch = conf.channels as usize;
+    Ok(dev.build_input_stream::<T, _, _>(
+        *conf,
+        move |data: &[T], _| {
+            let frames = data.len() / ch;
+            let n = frames.min(prod.slots());
+            if let Ok(mut chunk) = prod.write_chunk_uninit(n) {
+                let (a, b) = chunk.as_mut_slices();
+                let mut it = data.chunks_exact(ch).map(|f| f32::from_sample(f[sel]));
+                for slot in a.iter_mut().chain(b.iter_mut()) {
+                    slot.write(it.next().unwrap_or(0.0));
+                }
+                // SAFETY: todas as `n` posições foram escritas acima.
+                unsafe { chunk.commit_all() };
+            }
+        },
+        on_err,
+        None,
+    )?)
+}
+
+struct OutState {
+    engine: Engine,
+    input: Consumer<f32>,
+    primed: bool,
+    safety: usize,
+    sr: f32,
+}
+
+impl OutState {
+    /// Preenche `frames` quadros; `write(i, l, r)` grava o quadro `i`.
+    fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
+        let t0 = Instant::now();
+        let stats = self.engine.stats.clone();
+        stats.callback_frames.store(frames as u32, Ordering::Relaxed);
+        self.engine.apply_cmds();
+
+        let avail = self.input.slots();
+        if !self.primed {
+            if avail >= frames + self.safety {
+                self.primed = true;
+            } else {
+                for i in 0..frames {
+                    write(i, 0.0, 0.0);
+                }
+                return;
+            }
+        }
+        // Se a fila acumulou demais (relógios das placas diferentes), descarta o excesso
+        // para a latência não crescer.
+        let limit = frames + self.safety + frames.max(256);
+        if avail > limit {
+            if let Ok(c) = self.input.read_chunk(avail - frames - self.safety) {
+                c.commit_all();
+            }
+        }
+
+        let mut done = 0;
+        while done < frames {
+            let n = (frames - done).min(MAX_BLOCK);
+            let got = self.input.slots().min(n);
+            if let Ok(c) = self.input.read_chunk(got) {
+                let (a, b) = c.as_slices();
+                self.engine.l[..a.len()].copy_from_slice(a);
+                self.engine.l[a.len()..a.len() + b.len()].copy_from_slice(b);
+                c.commit_all();
+            }
+            if got < n {
+                self.engine.l[got..n].fill(0.0);
+                stats.xruns.fetch_add(1, Ordering::Relaxed);
+                self.primed = false;
+            }
+            self.engine.process_chunk(n);
+            for i in 0..n {
+                write(done + i, self.engine.l[i], self.engine.r[i]);
+            }
+            done += n;
+        }
+        let budget = frames as f32 / self.sr;
+        let load = t0.elapsed().as_secs_f32() / budget;
+        stats.cpu.set(stats.cpu.get().max(load));
+    }
+}
+
+fn build_output_any(
+    dev: &cpal::Device,
+    fmt: SampleFormat,
+    conf: &StreamConfig,
+    handoff: Consumer<Box<OutState>>,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream> {
+    Ok(match fmt {
+        SampleFormat::F32 => build_output::<f32>(dev, conf, handoff, on_err)?,
+        SampleFormat::I16 => build_output::<i16>(dev, conf, handoff, on_err)?,
+        SampleFormat::I32 => build_output::<i32>(dev, conf, handoff, on_err)?,
+        SampleFormat::U16 => build_output::<u16>(dev, conf, handoff, on_err)?,
+        SampleFormat::F64 => build_output::<f64>(dev, conf, handoff, on_err)?,
+        SampleFormat::I8 => build_output::<i8>(dev, conf, handoff, on_err)?,
+        SampleFormat::U8 => build_output::<u8>(dev, conf, handoff, on_err)?,
+        other => bail!("formato de saída não suportado: {other:?}"),
+    })
+}
+
+fn build_output<T>(
+    dev: &cpal::Device,
+    conf: &StreamConfig,
+    mut handoff: Consumer<Box<OutState>>,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let ch = conf.channels as usize;
+    let mut state: Option<Box<OutState>> = None;
+    Ok(dev.build_output_stream::<T, _, _>(
+        *conf,
+        move |data: &mut [T], _| {
+            let frames = data.len() / ch;
+            if state.is_none() {
+                state = handoff.pop().ok();
+            }
+            let Some(state) = state.as_mut() else {
+                data.fill(T::EQUILIBRIUM);
+                return;
+            };
+            state.render(frames, |i, l, r| {
+                let f = &mut data[i * ch..(i + 1) * ch];
+                if ch == 1 {
+                    f[0] = T::from_sample(0.5 * (l + r));
+                } else {
+                    f[0] = T::from_sample(l);
+                    f[1] = T::from_sample(r);
+                    for s in f[2..].iter_mut() {
+                        *s = T::from_sample(0.0f32);
+                    }
+                }
+            });
+        },
+        on_err,
+        None,
+    )?)
+}
+
+/// Processa um arquivo .wav pela cadeia, sem placa de som (teste/benchmark).
+pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (Vec<f32>, Vec<f32>, f32) {
+    let (_cp, cmd_cons) = RingBuffer::<Cmd>::new(4);
+    let (gb_prod, _gc) = RingBuffer::<Slot>::new(4);
+    let (tu_prod, _tc) = RingBuffer::<f32>::new(4);
+    let stats = Arc::new(Stats::default());
+    let mut e = Engine {
+        slots,
+        cmds: cmd_cons,
+        garbage: gb_prod,
+        tuner: tu_prod,
+        master: master.clone(),
+        stats,
+        l: vec![0.0; MAX_BLOCK],
+        r: vec![0.0; MAX_BLOCK],
+        in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
+        out_g: [Smoothed::new(db_to_gain(master.out_gain_db.get())); 2],
+        lim: 1.0,
+        lim_rel: 0.999,
+    };
+    let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
+    let t0 = Instant::now();
+    for chunk in input.chunks(128) {
+        let n = chunk.len();
+        e.l[..n].copy_from_slice(chunk);
+        e.process_chunk(n);
+        ol.extend_from_slice(&e.l[..n]);
+        or.extend_from_slice(&e.r[..n]);
+    }
+    (ol, or, t0.elapsed().as_secs_f32())
+}

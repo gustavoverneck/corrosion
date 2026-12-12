@@ -1,0 +1,42 @@
+[package]
+name = "corrosion"
+version = "0.1.0"
+edition = "2021"
+description = "Corrosion: guitarra em tempo real no PC — NAM (.nam), IR (.wav), plugins VST3 e efeitos nativos, com foco em baixa latência"
+license = "MIT"
+
+[features]
+default = []
+# Windows: driver ASIO (latência mais baixa). Requer LLVM/Clang e Visual Studio (ver README).
+asio = ["cpal/asio"]
+# Linux: servidor JACK (ou PipeWire-JACK).
+jack = ["cpal/jack"]
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18"
+eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+hound = "3.5"
+nam-rs = "0.5"
+realfft = "3.5"
+rfd = "0.15"
+rtrb = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+vst3-host = { version = "0.12", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+cpal = { version = "0.18", features = ["realtime"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+# Mesmo em modo debug o DSP precisa ser rápido para não dar estalos.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev]
+opt-level = 1
