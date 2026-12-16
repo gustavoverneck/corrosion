@@ -65,9 +65,63 @@ pub struct Stats {
     pub out_peak: AtomicF32Default,
     pub cpu: AtomicF32Default,
     pub limit_gain: AtomicF32Default,
-    pub xruns: AtomicU32,
     pub stream_error: AtomicBool,
     pub callback_frames: AtomicU32,
+    pub diag: Diag,
+}
+
+/// Diagnóstico das falhas, separado por causa. Tudo é contado só depois do
+/// primeiro segundo (aquecimento), quando entrada e saída já se alinharam.
+#[derive(Default)]
+pub struct Diag {
+    /// Faltou som da entrada na hora de processar (o processamento preencheu com silêncio).
+    pub in_short: AtomicU32,
+    /// A saída ficou de fato sem dados por mais tempo do que havia na fila (som cortado).
+    pub out_dry: AtomicU32,
+    /// A fila de saída chegou a zero mas foi reabastecida a tempo (não é falha audível).
+    pub out_low: AtomicU32,
+    /// O Windows avisou que a captura perdeu dados (descontinuidade).
+    pub cap_discont: AtomicU32,
+    /// Correções de diferença de relógio entre placas (descarte ou complemento).
+    pub resync_drop: AtomicU32,
+    pub resync_insert: AtomicU32,
+    /// O processamento de um bloco levou mais que a duração do bloco.
+    pub late: AtomicU32,
+    pub max_proc_us: AtomicU32,
+    /// Maior intervalo entre dois acordares da thread de áudio.
+    pub max_gap_us: AtomicU32,
+    /// Menor nível visto na fila de saída (amostras), u32::MAX = nunca medido.
+    pub min_pad: AtomicU32,
+    pub period_in: AtomicU32,
+    pub period_out: AtomicU32,
+    pub target: AtomicU32,
+    pub warm: AtomicBool,
+}
+
+impl Diag {
+    pub fn reset_minpad(&self) {
+        self.min_pad.store(u32::MAX, Ordering::Relaxed);
+    }
+    #[inline]
+    pub fn bump(&self, c: &AtomicU32) {
+        if self.warm.load(Ordering::Relaxed) {
+            c.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    #[inline]
+    pub fn max(&self, c: &AtomicU32, v: u32) {
+        if self.warm.load(Ordering::Relaxed) {
+            c.fetch_max(v, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Stats {
+    /// Falhas audíveis: entrada faltando, saída sem dados ou perda na captura.
+    pub fn failures(&self) -> u32 {
+        let d = &self.diag;
+        d.in_short.load(Ordering::Relaxed) + d.out_dry.load(Ordering::Relaxed) + d.cap_discont.load(Ordering::Relaxed)
+    }
 }
 
 /// `AtomicF32` com `Default` (0.0) para facilitar `Stats::default()`.
@@ -358,6 +412,7 @@ pub fn resolve_sample_rate(cfg: &DeviceConfig) -> Result<u32> {
 
 /// Abre a placa e começa a tocar a cadeia `slots` (já construída na taxa `sr`).
 pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>, stats: Arc<Stats>) -> Result<Running> {
+    stats.diag.reset_minpad();
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
     let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
@@ -383,7 +438,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     #[cfg(windows)]
     if is_ll(&cfg.host) {
         let (in_prod, in_cons) = RingBuffer::<f32>::new(INPUT_RING);
-        let state = Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32 });
+        let state = Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None });
         let st = crate::wasapi_ll::start(cfg, sr, in_prod, state, stats.clone())?;
         return Ok(Running {
             buffer: Some(st.period),
@@ -437,7 +492,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
 
     // O estado da saída é entregue ao callback por uma fila depois que a stream
     // abre; assim uma tentativa que falha não perde a cadeia.
-    let mut state = Some(Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32 }));
+    let mut state = Some(Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None }));
     let (output, mut handoff) = match open_output(&outd, oc.format, &out_conf, on_err.clone()) {
         Ok(v) => v,
         Err(e) if matches!(out_conf.buffer_size, cpal::BufferSize::Fixed(_)) => {
@@ -549,6 +604,8 @@ pub(crate) struct OutState {
     primed: bool,
     safety: usize,
     sr: f32,
+    rendered: u64,
+    last_wake: Option<Instant>,
 }
 
 impl OutState {
@@ -564,6 +621,15 @@ impl OutState {
         let t0 = Instant::now();
         let stats = self.engine.stats.clone();
         stats.callback_frames.store(frames as u32, Ordering::Relaxed);
+        // Aquecimento: só começa a contar falhas depois de 1 s de áudio.
+        self.rendered += frames as u64;
+        if self.rendered > self.sr as u64 {
+            stats.diag.warm.store(true, Ordering::Relaxed);
+        }
+        if let Some(prev) = self.last_wake {
+            stats.diag.max(&stats.diag.max_gap_us, t0.duration_since(prev).as_micros() as u32);
+        }
+        self.last_wake = Some(t0);
         self.engine.apply_cmds();
 
         let avail = self.input.slots();
@@ -598,7 +664,7 @@ impl OutState {
             }
             if got < n {
                 self.engine.l[got..n].fill(0.0);
-                stats.xruns.fetch_add(1, Ordering::Relaxed);
+                stats.diag.bump(&stats.diag.in_short);
                 self.primed = false;
             }
             self.engine.process_chunk(n);
@@ -608,8 +674,13 @@ impl OutState {
             done += n;
         }
         let budget = frames as f32 / self.sr;
-        let load = t0.elapsed().as_secs_f32() / budget;
+        let spent = t0.elapsed().as_secs_f32();
+        let load = spent / budget;
         stats.cpu.set(stats.cpu.get().max(load));
+        stats.diag.max(&stats.diag.max_proc_us, (spent * 1e6) as u32);
+        if load > 1.0 {
+            stats.diag.bump(&stats.diag.late);
+        }
     }
 }
 

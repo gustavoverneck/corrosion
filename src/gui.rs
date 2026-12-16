@@ -61,6 +61,7 @@ pub struct App {
     show_editor: bool,
     patterns: Vec<crate::rhythm::Pattern>,
     copy_from: usize,
+    show_diag: bool,
 }
 
 impl App {
@@ -99,6 +100,7 @@ impl App {
             show_editor: false,
             patterns: crate::rhythm::builtin_patterns(),
             copy_from: 1,
+            show_diag: false,
         };
         app.refresh_devices();
         app
@@ -388,10 +390,21 @@ impl App {
                          (ou FlexASIO/ASIO4ALL se a placa não tiver um).",
                     );
                 }
-                let x = self.stats.xruns.load(Ordering::Relaxed);
-                if x > 0 {
-                    readout(ui, &x.to_string(), "falhas", BRASS)
-                        .on_hover_text("Vezes que faltou áudio da entrada. Aumente o buffer ou a margem na placa de som.");
+                let x = self.stats.failures();
+                let col = if x > 0 { BRASS } else { INK_MUTED };
+                let summary = self.diag_summary();
+                let r = ui
+                    .vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let b = ui.add(egui::Button::new(RichText::new(x.to_string()).font(display(20.0)).color(col)).frame(false));
+                        ui.label(RichText::new("falhas (detalhes)").small().color(INK_MUTED));
+                        b
+                    })
+                    .inner
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(format!("{summary}\n\nClique para ver o diagnóstico completo."));
+                if r.clicked() {
+                    self.show_diag = true;
                 }
                 if self.limiting > 0.5 {
                     readout(ui, &format!("−{:.0} dB", self.limiting), "limitador", BRASS)
@@ -1010,6 +1023,81 @@ impl App {
         self.show_editor = open;
     }
 
+    fn diag_summary(&self) -> String {
+        let d = &self.stats.diag;
+        let g = |a: &std::sync::atomic::AtomicU32| a.load(Ordering::Relaxed);
+        format!(
+            "Falhas audíveis (contadas após o 1º segundo):\n  faltou som da entrada: {}\n  saída ficou sem dados: {}\n  Windows perdeu dados da captura: {}",
+            g(&d.in_short),
+            g(&d.out_dry),
+            g(&d.cap_discont)
+        )
+    }
+
+    fn diag_report(&self) -> String {
+        let d = &self.stats.diag;
+        let g = |a: &std::sync::atomic::AtomicU32| a.load(Ordering::Relaxed);
+        let min_pad = g(&d.min_pad);
+        let mut r = String::new();
+        r += &format!("Corrosion {} — diagnóstico de áudio\n", env!("CARGO_PKG_VERSION"));
+        r += &format!("Driver: {}\nEntrada: {} (canal {})\nSaída: {}\n", self.cfg.host, self.cfg.input, self.cfg.input_channel + 1, self.cfg.output);
+        r += &format!("Buffer pedido: {}  Margem: {}\n", self.cfg.buffer, self.cfg.safety);
+        if let Some(run) = &self.running {
+            r += &format!("Taxa: {} Hz  Bloco: {}\n", run.sample_rate, self.stats.callback_frames.load(Ordering::Relaxed));
+            if let Some(n) = &run.note {
+                r += &format!("Modo: {n}\n");
+            }
+        }
+        r += &format!("Períodos: entrada {}  saída {}  fila alvo {}\n", g(&d.period_in), g(&d.period_out), g(&d.target));
+        r += "\nFalhas audíveis\n";
+        r += &format!("  faltou som da entrada: {}\n", g(&d.in_short));
+        r += &format!("  saída ficou sem dados: {}\n", g(&d.out_dry));
+        r += &format!("  Windows perdeu dados da captura: {}\n", g(&d.cap_discont));
+        r += "\nEventos que não são falhas\n";
+        r += &format!("  fila de saída zerou, mas foi reabastecida a tempo: {}\n", g(&d.out_low));
+        r += &format!("  correções de relógio (descartes / complementos): {} / {}\n", g(&d.resync_drop), g(&d.resync_insert));
+        r += &format!("  blocos processados com atraso: {}\n", g(&d.late));
+        r += "\nTempos\n";
+        r += &format!("  maior tempo de processamento de um bloco: {:.2} ms\n", g(&d.max_proc_us) as f32 / 1000.0);
+        r += &format!("  maior intervalo entre acordares da thread de áudio: {:.2} ms\n", g(&d.max_gap_us) as f32 / 1000.0);
+        r += &format!("  menor nível da fila de saída: {}\n", if min_pad == u32::MAX { "—".to_string() } else { format!("{min_pad} amostras") });
+        r
+    }
+
+    fn ui_diag_window(&mut self, ctx: &egui::Context) {
+        if !self.show_diag {
+            return;
+        }
+        let mut open = true;
+        let report = self.diag_report();
+        egui::Window::new(RichText::new("Diagnóstico de áudio").font(display(20.0)))
+            .open(&mut open)
+            .resizable(false)
+            .collapsible(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new(&report).monospace().size(12.5));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add(egui::Button::new(RichText::new("Copiar diagnóstico").color(BG)).fill(PATINA)).clicked() {
+                        ctx.copy_text(report.clone());
+                        self.status = "Diagnóstico copiado. Cole na conversa para análise.".into();
+                    }
+                    if ui.button("Zerar contadores").clicked() {
+                        let d = &self.stats.diag;
+                        for c in [&d.in_short, &d.out_dry, &d.out_low, &d.cap_discont, &d.resync_drop, &d.resync_insert, &d.late, &d.max_proc_us, &d.max_gap_us] {
+                            c.store(0, Ordering::Relaxed);
+                        }
+                        d.reset_minpad();
+                    }
+                });
+                ui.label(
+                    RichText::new("Os contadores começam depois do primeiro segundo com o áudio ligado.").small().color(INK_MUTED),
+                );
+            });
+        self.show_diag = open;
+    }
+
     fn ui_device_window(&mut self, ctx: &egui::Context) {
         if !self.show_device {
             return;
@@ -1394,6 +1482,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.ui_device_window(&ctx);
         self.ui_editor(&ctx);
+        self.ui_diag_window(&ctx);
         // Espaço aciona o botão principal do looper (fora de campos de texto).
         if self.running.is_some() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.looper_cmd(crate::rhythm::CMD_MAIN);

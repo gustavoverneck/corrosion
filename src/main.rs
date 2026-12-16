@@ -148,7 +148,7 @@ fn test_device(secs: u64) -> Result<()> {
             cb,
             run.latency_ms(cfg.safety, cb),
             stats.cpu.get() * 100.0,
-            stats.xruns.load(Ordering::Relaxed),
+            stats.failures(),
             params::gain_to_db(stats.in_peak.get()),
         );
         stats.cpu.set(0.0);

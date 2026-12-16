@@ -449,12 +449,25 @@ fn duplex_thread(
         return;
     }
     let note = format!("{}; {}; saída com {} amostras na fila", ci.note, ro.note, target);
+    let d = &stats.diag;
+    d.period_in.store(ci.period, Ordering::Relaxed);
+    d.period_out.store(ro.period, Ordering::Relaxed);
+    d.target.store(target as u32, Ordering::Relaxed);
+    let mut frames_done: u64 = 0;
+    let mut last_write = std::time::Instant::now();
+    let mut left_after_write = target;
+    let mut last_wake: Option<std::time::Instant> = None;
     let _ = tx.send(Ok((Info { channels: rch as u16, period: ci.period.max(ro.period), note }, cch as u16)));
 
     'run: while !stop.load(Ordering::Relaxed) {
         if h.wait_for_event(200).is_err() {
             continue;
         }
+        let now = std::time::Instant::now();
+        if let Some(prev) = last_wake {
+            d.max(&d.max_gap_us, now.duration_since(prev).as_micros() as u32);
+        }
+        last_wake = Some(now);
         loop {
             if !exclusive {
                 match cap.get_next_packet_size() {
@@ -467,7 +480,12 @@ fn duplex_thread(
                 }
             }
             let n = match cap.read_from_device(&mut ibuf) {
-                Ok((n, _)) => n as usize,
+                Ok((n, info)) => {
+                    if info.flags.data_discontinuity {
+                        d.bump(&d.cap_discont);
+                    }
+                    n as usize
+                }
                 Err(_) => {
                     stats.stream_error.store(true, Ordering::Relaxed);
                     break 'run;
@@ -487,8 +505,23 @@ fn duplex_thread(
                     break 'run;
                 }
             };
+            frames_done += n as u64;
+            if frames_done > sr as u64 {
+                d.warm.store(true, Ordering::Relaxed);
+            }
+            if d.warm.load(Ordering::Relaxed) {
+                d.min_pad.fetch_min(pad as u32, Ordering::Relaxed);
+            }
             if pad == 0 {
-                stats.xruns.fetch_add(1, Ordering::Relaxed);
+                // A fila zerou. Só é falha audível se o Windows precisou de mais
+                // do que havia: compara o tempo desde a última escrita com o que
+                // tinha ficado na fila (com folga de meio bloco).
+                let needed = last_write.elapsed().as_secs_f64() * sr as f64;
+                if needed > (left_after_write + ro.period as usize / 2) as f64 {
+                    d.bump(&d.out_dry);
+                } else {
+                    d.bump(&d.out_low);
+                }
             }
             // Correção de deriva: relógios de placas diferentes andam em ritmos
             // levemente diferentes. Mantém o nível perto do alvo descartando ou
@@ -506,6 +539,12 @@ fn duplex_thread(
                 let data = &mut obytes[insert * rba..(insert + n) * rba];
                 out.render(n, |i, l, r| encode_frame(rsample, rch, rbps, &mut data[i * rba..(i + 1) * rba], l, r));
             }
+            if drop > 0 {
+                d.bump(&d.resync_drop);
+            }
+            if insert > 0 {
+                d.bump(&d.resync_insert);
+            }
             let start_f = if insert > 0 { 0 } else { drop };
             let end_f = insert + n;
             let space = rframes - pad.min(rframes);
@@ -514,6 +553,8 @@ fn duplex_thread(
                 stats.stream_error.store(true, Ordering::Relaxed);
                 break 'run;
             }
+            last_write = std::time::Instant::now();
+            left_after_write = pad + count;
             if exclusive {
                 break;
             }
@@ -583,7 +624,12 @@ fn start_separate(
                         }
                     }
                     let n = match cap.read_from_device(&mut buf) {
-                        Ok((n, _)) => n as usize,
+                        Ok((n, info)) => {
+                            if info.flags.data_discontinuity {
+                                stats.diag.bump(&stats.diag.cap_discont);
+                            }
+                            n as usize
+                        }
                         Err(_) => {
                             stats.stream_error.store(true, Ordering::Relaxed);
                             break;
