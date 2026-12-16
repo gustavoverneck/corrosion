@@ -1,0 +1,562 @@
+{
+ "Bumbo": [
+  {
+   "vl": 2,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ks_vl2_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl2_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ks_vl2_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl2_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 4,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ks_vl4_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl4_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ks_vl4_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl4_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 6,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ks_vl6_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl6_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ks_vl6_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ks_vl6_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Caixa": [
+  {
+   "vl": 2,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/sc_vl2_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl2_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/sc_vl2_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl2_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 4,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/sc_vl4_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl4_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/sc_vl4_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl4_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 6,
+   "of": 6,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/sc_vl6_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl6_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/sc_vl6_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/sc_vl6_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Aro": [
+  {
+   "vl": 1,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ss_vl1_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl1_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ss_vl1_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl1_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 3,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ss_vl3_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl3_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ss_vl3_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl3_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 4,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ss_vl4_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl4_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ss_vl4_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ss_vl4_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Chimbal fechado": [
+  {
+   "vl": 1,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/hc_vl1_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl1_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/hc_vl1_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl1_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 3,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/hc_vl3_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl3_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/hc_vl3_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl3_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 4,
+   "of": 4,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/hc_vl4_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl4_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/hc_vl4_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/hc_vl4_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Chimbal aberto": [
+  {
+   "vl": 2,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ho_vl2_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl2_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ho_vl2_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl2_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 3,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ho_vl3_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl3_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ho_vl3_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl3_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 5,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/ho_vl5_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl5_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/ho_vl5_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/ho_vl5_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Tom": [
+  {
+   "vl": 2,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/th_vl2_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl2_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/th_vl2_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl2_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 3,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/th_vl3_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl3_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/th_vl3_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl3_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 5,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/th_vl5_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl5_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/th_vl5_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/th_vl5_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ],
+ "Surdo": [
+  {
+   "vl": 2,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/tl_vl2_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl2_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/tl_vl2_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl2_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 3,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/tl_vl3_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl3_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/tl_vl3_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl3_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  },
+  {
+   "vl": 5,
+   "of": 5,
+   "rr": [
+    [
+     [
+      "Samples/retro_mic/tl_vl5_rr1.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl5_rr1.wav",
+      0.35
+     ]
+    ],
+    [
+     [
+      "Samples/retro_mic/tl_vl5_rr2.wav",
+      1.0
+     ],
+     [
+      "Samples/oh_mic/tl_vl5_rr2.wav",
+      0.35
+     ]
+    ]
+   ]
+  }
+ ]
+}

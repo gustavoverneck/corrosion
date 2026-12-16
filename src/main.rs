@@ -13,6 +13,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod chain;
+mod drums;
+mod drums_data;
 mod dsp;
 mod engine;
 mod gui;
@@ -63,6 +65,8 @@ fn main() -> Result<()> {
 }
 
 fn run_gui(preset: Preset, path: Option<PathBuf>) -> Result<()> {
+    // Decodifica as amostras de bateria enquanto a janela abre.
+    std::thread::spawn(drums::preload);
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1320.0, 820.0]).with_min_inner_size([900.0, 600.0]).with_title("Corrosion"),
         ..Default::default()

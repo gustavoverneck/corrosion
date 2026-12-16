@@ -1,0 +1,1734 @@
+{
+ "baquetas": {
+  "Bumbo": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/in/rr1/kick_clean_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl2_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/k20/in/rr2/kick_clean_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl2_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/in/rr1/kick_clean_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl5_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/k20/in/rr2/kick_clean_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl5_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/in/rr1/kick_clean_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl8_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/k20/in/rr2/kick_clean_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl8_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   }
+  ],
+  "Caixa": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_center_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_center_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_center_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_center_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_center_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_center_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_center_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_center_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_center_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_center_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_center_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_center_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_center_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_center_vl8_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_center_vl8_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_center_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_center_vl8_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_center_vl8_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Aro": [
+   {
+    "vl": 2,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 4,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl4_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl4_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl4_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl4_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl4_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl4_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl6_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl6_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl6_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl6_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Chimbal fechado": [
+   {
+    "vl": 2,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_tip_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_tip_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_tip_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_tip_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_tip_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_tip_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_tip_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_tip_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_tip_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_tip_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_tip_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_tip_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 7,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_tip_vl7_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_tip_vl7_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_tip_vl7_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_tip_vl7_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_tip_vl7_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_tip_vl7_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Chimbal aberto": [
+   {
+    "vl": 2,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_tip_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_tip_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_tip_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_tip_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_tip_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_tip_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_tip_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_tip_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_tip_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_tip_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_tip_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_tip_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 7,
+    "of": 7,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_tip_vl7_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_tip_vl7_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_tip_vl7_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_tip_vl7_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_tip_vl7_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_tip_vl7_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Condução": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_bow_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_bow_vl2_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_bow_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_bow_vl2_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_bow_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_bow_vl5_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_bow_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_bow_vl5_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_bow_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_bow_vl8_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_bow_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_bow_vl8_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   }
+  ],
+  "Prato": [
+   {
+    "vl": 2,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_edge_vl2_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_edge_vl2_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_edge_vl2_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_edge_vl2_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 3,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_edge_vl3_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_edge_vl3_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_edge_vl3_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_edge_vl3_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_edge_vl5_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_edge_vl5_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_edge_vl5_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_edge_vl5_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   }
+  ],
+  "Tom": [
+   {
+    "vl": 3,
+    "of": 9,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_center_vl3_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_center_vl3_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_center_vl3_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_center_vl3_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_center_vl3_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_center_vl3_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 9,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_center_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_center_vl6_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_center_vl6_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_center_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_center_vl6_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_center_vl6_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 9,
+    "of": 9,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_center_vl9_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_center_vl9_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_center_vl9_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_center_vl9_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_center_vl9_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_center_vl9_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Surdo": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_center_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_center_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_center_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_center_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_center_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_center_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_center_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_center_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_center_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_center_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_center_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_center_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_center_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_center_vl8_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_center_vl8_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_center_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_center_vl8_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_center_vl8_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ]
+ },
+ "vassouras": {
+  "Bumbo": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/out/rr1/kick_clean_vl2_rr1.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl2_rr1.flac",
+       0.9
+      ]
+     ],
+     [
+      [
+       "Samples/k20/out/rr2/kick_clean_vl2_rr2.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl2_rr2.flac",
+       0.9
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/out/rr1/kick_clean_vl5_rr1.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl5_rr1.flac",
+       0.9
+      ]
+     ],
+     [
+      [
+       "Samples/k20/out/rr2/kick_clean_vl5_rr2.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl5_rr2.flac",
+       0.9
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/k20/out/rr1/kick_clean_vl8_rr1.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr1/kick_clean_vl8_rr1.flac",
+       0.9
+      ]
+     ],
+     [
+      [
+       "Samples/k20/out/rr2/kick_clean_vl8_rr2.flac",
+       0.9
+      ],
+      [
+       "Samples/k20/oh/rr2/kick_clean_vl8_rr2.flac",
+       0.9
+      ]
+     ]
+    ]
+   }
+  ],
+  "Caixa": [
+   {
+    "vl": 2,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_b_center_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_b_center_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_b_center_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_b_center_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_b_center_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_b_center_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 4,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_b_center_vl4_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_b_center_vl4_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_b_center_vl4_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_b_center_vl4_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_b_center_vl4_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_b_center_vl4_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_b_center_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_b_center_vl6_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_b_center_vl6_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_b_center_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_b_center_vl6_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_b_center_vl6_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Aro": [
+   {
+    "vl": 2,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 4,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl4_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl4_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl4_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl4_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl4_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl4_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/s14/top/rr1/s14_sstick_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr1/s14_sstick_vl6_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr1/s14_sstick_vl6_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s14/top/rr2/s14_sstick_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s14/ohl/rr2/s14_sstick_vl6_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s14/ohr/rr2/s14_sstick_vl6_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Chimbal fechado": [
+   {
+    "vl": 2,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_brush_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_brush_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_brush_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_brush_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_brush_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_brush_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 4,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_brush_vl4_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_brush_vl4_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_brush_vl4_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_brush_vl4_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_brush_vl4_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_brush_vl4_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_closed_brush_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_closed_brush_vl6_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_closed_brush_vl6_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_closed_brush_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_closed_brush_vl6_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_closed_brush_vl6_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Chimbal aberto": [
+   {
+    "vl": 2,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_brush_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_brush_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_brush_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_brush_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_brush_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_brush_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 3,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_brush_vl3_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_brush_vl3_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_brush_vl3_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_brush_vl3_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_brush_vl3_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_brush_vl3_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/h14/cl/rr1/hh_open_brush_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr1/hh_open_brush_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr1/hh_open_brush_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/h14/cl/rr2/hh_open_brush_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/h14/ohl/rr2/hh_open_brush_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/h14/ohr/rr2/hh_open_brush_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Condução": [
+   {
+    "vl": 2,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_brush_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_brush_vl2_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_brush_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_brush_vl2_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 4,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_brush_vl4_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_brush_vl4_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_brush_vl4_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_brush_vl4_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 6,
+    "of": 6,
+    "rr": [
+     [
+      [
+       "Samples/r20/cl/rr1/ride_brush_vl6_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr1/ride_brush_vl6_rr1.flac",
+       0.6
+      ]
+     ],
+     [
+      [
+       "Samples/r20/cl/rr2/ride_brush_vl6_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/r20/oh/rr2/ride_brush_vl6_rr2.flac",
+       0.6
+      ]
+     ]
+    ]
+   }
+  ],
+  "Prato": [
+   {
+    "vl": 2,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_brush_vl2_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_brush_vl2_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_brush_vl2_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_brush_vl2_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 3,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_brush_vl3_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_brush_vl3_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_brush_vl3_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_brush_vl3_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 5,
+    "rr": [
+     [
+      [
+       "Samples/c16/cl/rr1/cr_brush_vl5_rr1.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr1/cr_brush_vl5_rr1.flac",
+       1.0
+      ]
+     ],
+     [
+      [
+       "Samples/c16/cl/rr2/cr_brush_vl5_rr2.flac",
+       0.8
+      ],
+      [
+       "Samples/c16/oh/rr2/cr_brush_vl5_rr2.flac",
+       1.0
+      ]
+     ]
+    ]
+   }
+  ],
+  "Tom": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_b_center_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_b_center_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_b_center_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_b_center_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_b_center_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_b_center_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_b_center_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_b_center_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_b_center_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_b_center_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_b_center_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_b_center_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s13/top/rr1/s13_b_center_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr1/s13_b_center_vl8_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr1/s13_b_center_vl8_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s13/top/rr2/s13_b_center_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s13/ohl/rr2/s13_b_center_vl8_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s13/ohr/rr2/s13_b_center_vl8_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ],
+  "Surdo": [
+   {
+    "vl": 2,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_b_center_vl2_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_b_center_vl2_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_b_center_vl2_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_b_center_vl2_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_b_center_vl2_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_b_center_vl2_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 5,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_b_center_vl5_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_b_center_vl5_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_b_center_vl5_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_b_center_vl5_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_b_center_vl5_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_b_center_vl5_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   },
+   {
+    "vl": 8,
+    "of": 8,
+    "rr": [
+     [
+      [
+       "Samples/s22/top/rr1/s22_b_center_vl8_rr1.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr1/s22_b_center_vl8_rr1.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr1/s22_b_center_vl8_rr1.flac",
+       0.5
+      ]
+     ],
+     [
+      [
+       "Samples/s22/top/rr2/s22_b_center_vl8_rr2.flac",
+       1.0
+      ],
+      [
+       "Samples/s22/ohl/rr2/s22_b_center_vl8_rr2.flac",
+       0.5
+      ],
+      [
+       "Samples/s22/ohr/rr2/s22_b_center_vl8_rr2.flac",
+       0.5
+      ]
+     ]
+    ]
+   }
+  ]
+ }
+}

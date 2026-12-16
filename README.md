@@ -21,7 +21,7 @@ Baixe o `.exe` na página [Releases](../../releases):
 | **`.wav`** (IR) | caixa/gabinete, microfonação | Padrão universal de IR de caixa. Mono ou estéreo, 16/24/32 bits ou float, qualquer taxa (é reamostrada na carga). |
 | **`.vst3`** | qualquer efeito de terceiros | O formato de plugin mais usado no Windows e no Linux. Funciona com reverbs, delays, compressores e até sims de amp comerciais. |
 
-Também tem **metrônomo**, **bateria** com 13 ritmos prontos e 3 kits de timbre, um editor para **criar o seu próprio ritmo**, e um **looper** com camadas.
+Também tem **metrônomo**, **bateria** com 13 ritmos prontos e 4 kits (três deles gravados de baterias reais), um editor para **criar o seu próprio ritmo**, e um **looper** com camadas.
 
 Efeitos nativos (sem arquivo): **Afinação (pitch shifter)** para tocar em Eb, D, C… sem mexer nas tarraxas, Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong) e Reverb.
 
@@ -97,7 +97,13 @@ A faixa no rodapé controla tudo que tem tempo:
 
 - **Tocar/Parar** liga o relógio. Ajuste o **BPM** arrastando o número, ou clique em **Tap** três ou quatro vezes no ritmo da música.
 - **Metrônomo** com o tempo forte acentuado e compasso de 2/4 a 7/4.
-- **Bateria**: Pop, Rock, Balada, Metal, Punk, Funk, Disco, Hip-hop, Reggae, Bossa nova, Samba, Blues shuffle e Valsa, com os kits Acústica, Eletrônica e Vintage. Os sons são sintetizados pelo próprio app, então não há arquivos de amostra.
+- **Bateria**: Pop, Rock, Balada, Metal, Punk, Funk, Disco, Hip-hop, Reggae, Bossa nova, Samba, Blues shuffle e Valsa, com quatro kits:
+  - **Acústica**: bateria de verdade tocada com baquetas, microfone próximo misturado com overheads.
+  - **Vassourinha**: o mesmo kit tocado com vassourinhas, bumbo captado por fora: ideal para bossa, jazz e baladas.
+  - **Vintage**: kit retrô com microfone antigo; pratos com caráter de fita.
+  - **Eletrônica**: bateria eletrônica clássica dos anos 80, sintetizada (bumbo com "boom" longo, chimbal metálico, palmas).
+
+  Cada peça gravada tem três intensidades (nota fantasma, normal e acento) e repetições alternadas, com pequenas variações de volume a cada golpe, para não soar como máquina. O chimbal fechado abafa o aberto, como no instrumento real. As amostras ficam dentro do executável (cerca de 5 MB).
 - **Criar meu ritmo** abre uma grade com 10 instrumentos (bumbo, caixa, aro, palmas, chimbal fechado e aberto, condução, prato, tom e surdo). Escolha o compasso e se cada tempo se divide em 4 (semicolcheias) ou 3 (tercinas). Clique numa casa para alternar entre **normal**, **acento** e **fantasma**; o botão direito apaga. Dá para partir de um estilo pronto e editar com o ritmo tocando.
 - **Looper**: o botão principal (ou a tecla **Espaço**) faz Gravar → Fechar loop → Sobrepor → Parar de sobrepor. **Desfazer camada** tira a última sobreposição. Com o ritmo tocando e **Alinhar ao compasso** marcado, a gravação começa e termina no tempo 1, e o loop fica com compassos inteiros. O looper grava a guitarra já com os efeitos, até 60 segundos.
 
@@ -157,3 +163,7 @@ Testes: `cargo test --release`.
 - VST2, CLAP e AU não são lidos (VST3 cobre a grande maioria dos plugins no Windows/Linux).
 - O pitch shifter soma alguns milissegundos (até um ciclo da nota mais a varredura do grão), e acordes muito cheios podem ondular um pouco.
 - O looper é apagado ao trocar de placa de som ou reiniciar o áudio.
+
+## Créditos
+
+As amostras de bateria vêm dos kits **Unruly Drums** e **Gogodze Phu Vol II**, da [Karoryfer Samples](https://www.karoryfer.com/), liberados em domínio público (CC0 1.0). O script `tools/build_kit.py` mostra como foram recortadas e mixadas.

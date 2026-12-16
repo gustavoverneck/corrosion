@@ -5,7 +5,6 @@
 //! do ritmo personalizado, que pode ser editada com o ritmo tocando.
 
 use crate::params::{db_to_gain, AtomicF32};
-use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -14,43 +13,13 @@ use std::sync::Arc;
 pub const NUM_INST: usize = 10;
 pub const INST_NAMES: [&str; NUM_INST] =
     ["Bumbo", "Caixa", "Aro", "Palmas", "Chimbal fechado", "Chimbal aberto", "Condução", "Prato", "Tom", "Surdo"];
-const KICK: usize = 0;
-const SNARE: usize = 1;
-const RIM: usize = 2;
-const CLAP: usize = 3;
-const HAT_C: usize = 4;
-const HAT_O: usize = 5;
-const RIDE: usize = 6;
-const CRASH: usize = 7;
-const TOM_H: usize = 8;
-const TOM_L: usize = 9;
-const CLICK_HI: usize = 10;
-const CLICK_LO: usize = 11;
+use crate::drums::{CLICK_HI, CLICK_LO, CRASH, HAT_C, HAT_O, KICK, RIDE, RIM, SNARE};
 
 /// Intensidade de cada nível da grade: 0 = vazio, 1 = fantasma, 2 = normal, 3 = acento.
 pub const LEVEL_VEL: [f32; 4] = [0.0, 0.38, 0.72, 1.0];
 
-pub const KITS: [&str; 3] = ["Acústica", "Eletrônica", "Vintage"];
-
-struct Kit {
-    kick_hi: f32,
-    kick_lo: f32,
-    kick_drop_ms: f32,
-    kick_decay_ms: f32,
-    kick_click: f32,
-    snare_tone: f32,
-    snare_decay_ms: f32,
-    snare_noise: f32,
-    hat_hp: f32,
-    hat_c_ms: f32,
-    out_lp: f32,
-}
-
-const KIT_PARAMS: [Kit; 3] = [
-    Kit { kick_hi: 130.0, kick_lo: 52.0, kick_drop_ms: 25.0, kick_decay_ms: 320.0, kick_click: 0.35, snare_tone: 190.0, snare_decay_ms: 170.0, snare_noise: 0.8, hat_hp: 7000.0, hat_c_ms: 45.0, out_lp: 15000.0 },
-    Kit { kick_hi: 160.0, kick_lo: 46.0, kick_drop_ms: 45.0, kick_decay_ms: 650.0, kick_click: 0.12, snare_tone: 210.0, snare_decay_ms: 140.0, snare_noise: 0.9, hat_hp: 8500.0, hat_c_ms: 30.0, out_lp: 18000.0 },
-    Kit { kick_hi: 110.0, kick_lo: 58.0, kick_drop_ms: 20.0, kick_decay_ms: 230.0, kick_click: 0.1, snare_tone: 175.0, snare_decay_ms: 130.0, snare_noise: 0.6, hat_hp: 5500.0, hat_c_ms: 55.0, out_lp: 6500.0 },
-];
+pub use crate::drums::KITS;
+use crate::drums::DrumMachine;
 
 // ------------------------------------------------------------------ padrões
 
@@ -232,208 +201,13 @@ impl RhythmCtl {
     }
 }
 
-// ------------------------------------------------------------------ vozes
-
-#[derive(Clone, Copy, Default)]
-struct Voice {
-    active: bool,
-    inst: usize,
-    t: u32,
-    phase: f32,
-    freq: f32,
-    freq_end: f32,
-    fcoef: f32,
-    tamp: f32,
-    tcoef: f32,
-    namp: f32,
-    ncoef: f32,
-    nstart: f32,
-    hp_a: f32,
-    hp1: f32,
-    hp2: f32,
-    lp_a: f32,
-    lp: f32,
-    out_a: f32,
-    out_lp: f32,
-    pan_l: f32,
-    pan_r: f32,
-    seed: u32,
-}
-
-struct Synth {
-    sr: f32,
-    voices: [Voice; 32],
-    seed: u32,
-}
-
-impl Synth {
-    fn coef(&self, ms: f32) -> f32 {
-        (-1.0 / (ms.max(0.1) * 0.001 * self.sr)).exp()
-    }
-    fn pole(&self, hz: f32) -> f32 {
-        1.0 - (-2.0 * PI * hz.min(self.sr * 0.45) / self.sr).exp()
-    }
-
-    fn trigger(&mut self, inst: usize, vel: f32, kit: &Kit) {
-        if vel <= 0.0 {
-            return;
-        }
-        if inst == HAT_C {
-            // Chimbal fechado abafa o aberto, como no instrumento de verdade.
-            for v in self.voices.iter_mut().filter(|v| v.active && v.inst == HAT_O) {
-                v.namp *= 0.05;
-            }
-        }
-        self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        let mut v = Voice { active: true, inst, seed: self.seed | 1, pan_l: 1.0, pan_r: 1.0, ..Default::default() };
-        let pan = |p: f32| ((1.0 - p).min(1.0), (1.0 + p).min(1.0));
-        let (mut tone, mut noise) = ((0.0, 0.0, 1.0, 0.0, 1.0), (0.0, 1.0, 1000.0, 12000.0));
-        // tone = (amp, freq, freq_end/freq, drop_ms, decay coef) | noise = (amp, decay coef, hp, lp)
-        let mut p = 0.0;
-        match inst {
-            KICK => {
-                v.freq = kit.kick_hi;
-                v.freq_end = kit.kick_lo;
-                v.fcoef = self.coef(kit.kick_drop_ms);
-                tone = (vel, 0.0, 0.0, 0.0, self.coef(kit.kick_decay_ms));
-                noise = (vel * kit.kick_click, self.coef(2.0), 1500.0, 8000.0);
-            }
-            SNARE => {
-                v.freq = kit.snare_tone;
-                v.freq_end = kit.snare_tone * 0.92;
-                v.fcoef = self.coef(30.0);
-                tone = (0.5 * vel, 0.0, 0.0, 0.0, self.coef(60.0));
-                noise = (vel * kit.snare_noise, self.coef(kit.snare_decay_ms), 1200.0, 9000.0);
-            }
-            RIM => {
-                v.freq = 1700.0;
-                v.freq_end = 1650.0;
-                tone = (0.55 * vel, 0.0, 0.0, 0.0, self.coef(10.0));
-                noise = (0.45 * vel, self.coef(6.0), 2000.0, 9000.0);
-                p = -0.15;
-            }
-            CLAP => {
-                noise = (0.9 * vel, self.coef(110.0), 900.0, 2600.0);
-                p = 0.1;
-            }
-            HAT_C => {
-                noise = (0.5 * vel, self.coef(kit.hat_c_ms), kit.hat_hp, 16000.0);
-                p = 0.3;
-            }
-            HAT_O => {
-                noise = (0.42 * vel, self.coef(330.0), kit.hat_hp, 16000.0);
-                p = 0.3;
-            }
-            RIDE => {
-                v.freq = 3150.0;
-                v.freq_end = 3150.0;
-                tone = (0.12 * vel, 0.0, 0.0, 0.0, self.coef(450.0));
-                noise = (0.28 * vel, self.coef(900.0), 5000.0, 12000.0);
-                p = -0.3;
-            }
-            CRASH => {
-                noise = (0.5 * vel, self.coef(1400.0), 4000.0, 15000.0);
-                p = -0.2;
-            }
-            TOM_H => {
-                v.freq = 185.0;
-                v.freq_end = 140.0;
-                v.fcoef = self.coef(60.0);
-                tone = (0.8 * vel, 0.0, 0.0, 0.0, self.coef(260.0));
-                noise = (0.12 * vel, self.coef(8.0), 1000.0, 6000.0);
-                p = -0.25;
-            }
-            TOM_L => {
-                v.freq = 115.0;
-                v.freq_end = 86.0;
-                v.fcoef = self.coef(70.0);
-                tone = (0.85 * vel, 0.0, 0.0, 0.0, self.coef(340.0));
-                noise = (0.12 * vel, self.coef(8.0), 800.0, 5000.0);
-                p = 0.25;
-            }
-            CLICK_HI | CLICK_LO => {
-                v.freq = if inst == CLICK_HI { 1600.0 } else { 1100.0 };
-                v.freq_end = v.freq;
-                tone = (if inst == CLICK_HI { 0.8 } else { 0.55 } * vel, 0.0, 0.0, 0.0, self.coef(18.0));
-            }
-            _ => return,
-        }
-        v.tamp = tone.0;
-        v.tcoef = tone.4;
-        if v.fcoef == 0.0 {
-            v.fcoef = 1.0;
-        }
-        v.namp = noise.0;
-        v.nstart = noise.0;
-        v.ncoef = noise.1;
-        v.hp_a = self.pole(noise.2);
-        v.lp_a = self.pole(noise.3);
-        let is_click = inst >= CLICK_HI;
-        v.out_a = if is_click { 1.0 } else { self.pole(kit.out_lp) };
-        let (l, r) = pan(p);
-        v.pan_l = l;
-        v.pan_r = r;
-        // Reaproveita uma voz livre; se não houver, a mais antiga.
-        let slot = match self.voices.iter().position(|x| !x.active) {
-            Some(i) => i,
-            None => self.voices.iter().enumerate().max_by_key(|(_, x)| x.t).map(|(i, _)| i).unwrap_or(0),
-        };
-        self.voices[slot] = v;
-    }
-
-    /// Soma as vozes ativas no quadro (l, r) com os ganhos dados.
-    #[inline]
-    fn tick(&mut self, drum_g: f32, click_g: f32) -> (f32, f32) {
-        let (mut l, mut r) = (0.0f32, 0.0f32);
-        let sr = self.sr;
-        for v in self.voices.iter_mut().filter(|v| v.active) {
-            let mut s = 0.0;
-            if v.tamp > 1e-4 {
-                s += (2.0 * PI * v.phase).sin() * v.tamp;
-                v.phase += v.freq / sr;
-                if v.phase >= 1.0 {
-                    v.phase -= 1.0;
-                }
-                v.freq = v.freq_end + (v.freq - v.freq_end) * v.fcoef;
-                v.tamp *= v.tcoef;
-            }
-            if v.namp > 1e-4 {
-                v.seed ^= v.seed << 13;
-                v.seed ^= v.seed >> 17;
-                v.seed ^= v.seed << 5;
-                let x = (v.seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
-                v.hp1 += v.hp_a * (x - v.hp1);
-                let y1 = x - v.hp1;
-                v.hp2 += v.hp_a * (y1 - v.hp2);
-                let y2 = y1 - v.hp2;
-                v.lp += v.lp_a * (y2 - v.lp);
-                s += v.lp * v.namp;
-                v.namp *= v.ncoef;
-                // Palmas: três "batidas" rápidas antes da cauda.
-                if v.inst == CLAP && (v.t == (0.011 * sr) as u32 || v.t == (0.022 * sr) as u32) {
-                    v.namp = v.nstart;
-                }
-            }
-            v.out_lp += v.out_a * (s - v.out_lp);
-            let g = if v.inst >= CLICK_HI { click_g } else { drum_g };
-            l += v.out_lp * v.pan_l * g;
-            r += v.out_lp * v.pan_r * g;
-            v.t += 1;
-            if v.tamp <= 1e-4 && v.namp <= 1e-4 && v.out_lp.abs() < 1e-5 {
-                v.active = false;
-            }
-        }
-        (l, r)
-    }
-}
-
 // ------------------------------------------------------------------ motor
 
 pub struct Rhythm {
     ctl: Arc<RhythmCtl>,
     sr: f32,
     patterns: Vec<Pattern>,
-    synth: Synth,
+    synth: DrumMachine,
     beat_pos: f64,
     was_running: bool,
     last_step: i64,
@@ -464,7 +238,7 @@ impl Rhythm {
             ctl,
             sr,
             patterns: builtin_patterns(),
-            synth: Synth { sr, voices: [Voice::default(); 32], seed: 0x1234_5678 },
+            synth: DrumMachine::new(sr),
             beat_pos: 0.0,
             was_running: false,
             last_step: -1,
@@ -605,7 +379,7 @@ impl Rhythm {
             (self.patterns[pidx].beats as usize, self.patterns[pidx].spb as usize)
         };
         let beats = if drums_on { pbeats } else { ctl.metro_beats.load(Ordering::Relaxed).clamp(1, 12) as usize };
-        let kit = &KIT_PARAMS[(ctl.kit.load(Ordering::Relaxed) as usize).min(KIT_PARAMS.len() - 1)];
+        let kit = (ctl.kit.load(Ordering::Relaxed) as usize).min(KITS.len() - 1);
         let drum_g = if drums_on { db_to_gain(ctl.drums_db.get()) } else { 0.0 };
         let click_g = db_to_gain(ctl.metro_db.get());
         let loop_target = db_to_gain(ctl.loop_db.get());
@@ -780,6 +554,32 @@ mod tests {
                 let (l, r) = run(&mut rh, 0.0, 48000 * 3 / 128);
                 let peak = l.iter().chain(r.iter()).fold(0.0f32, |m, v| m.max(v.abs()));
                 assert!(peak.is_finite() && peak > 0.05 && peak < 4.0, "estilo {p} kit {k}: pico {peak}");
+            }
+        }
+    }
+
+    /// Grava uma demonstração de cada kit em /tmp (cargo test -- --ignored demo).
+    #[test]
+    #[ignore]
+    fn demo_kits_to_wav() {
+        for k in 0..KITS.len() {
+            for p in [1usize, 5] {
+                let ctl = Arc::new(RhythmCtl::default());
+                ctl.running.store(true, Ordering::Relaxed);
+                ctl.drums_on.store(true, Ordering::Relaxed);
+                ctl.metro_on.store(false, Ordering::Relaxed);
+                ctl.drums_db.set(-8.0);
+                ctl.pattern.store(p as u32, Ordering::Relaxed);
+                ctl.kit.store(k as u32, Ordering::Relaxed);
+                ctl.bpm.set(100.0);
+                let mut rh = Rhythm::new(48000.0, ctl);
+                let (l, r) = run(&mut rh, 0.0, 48000 * 8 / 128);
+                let spec = hound::WavSpec { channels: 2, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+                let mut w = hound::WavWriter::create(format!("/tmp/demo_kit{k}_p{p}.wav"), spec).unwrap();
+                for (a, b) in l.iter().zip(&r) {
+                    w.write_sample((a.clamp(-1.0, 1.0) * 32767.0) as i16).unwrap();
+                    w.write_sample((b.clamp(-1.0, 1.0) * 32767.0) as i16).unwrap();
+                }
             }
         }
     }
