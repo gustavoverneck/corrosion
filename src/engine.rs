@@ -547,6 +547,13 @@ pub(crate) struct OutState {
 
 impl OutState {
     /// Preenche `frames` quadros; `write(i, l, r)` grava o quadro `i`.
+    /// Amostras extras exigidas na fila antes de começar (o duplex usa 0).
+    #[allow(dead_code)]
+    pub(crate) fn set_safety(&mut self, s: usize) {
+        self.safety = s;
+        self.primed = false;
+    }
+
     pub(crate) fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
         let t0 = Instant::now();
         let stats = self.engine.stats.clone();

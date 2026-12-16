@@ -38,6 +38,7 @@ pub struct PitchShift {
     reference: Vec<f32>,
     cand: Vec<f32>,
     energy: Vec<f32>,
+    scores: Vec<f32>,
 }
 
 impl PitchShift {
@@ -53,6 +54,7 @@ impl PitchShift {
             reference: vec![0.0; MATCH_LEN],
             cand: vec![0.0; max_search + MATCH_LEN],
             energy: vec![0.0; max_search + MATCH_LEN + 1],
+            scores: vec![0.0; max_search + 1],
         };
         s.set_grain(MODES[1].0);
         s
@@ -109,7 +111,6 @@ impl PitchShift {
             self.cand[k] = v;
             self.energy[k + 1] = self.energy[k] + v * v;
         }
-        let mut best = 0usize;
         let mut best_score = f32::MIN;
         for d in 0..=search {
             let seg = &self.cand[d..d + MATCH_LEN];
@@ -122,12 +123,22 @@ impl PitchShift {
             let dot: f32 = acc.iter().sum();
             let e = self.energy[d + MATCH_LEN] - self.energy[d];
             let score = dot / (e + 1e-6).sqrt();
-            if score > best_score {
-                best_score = score;
-                best = d;
+            self.scores[d] = score;
+            best_score = best_score.max(score);
+        }
+        // O primeiro encaixe quase tão bom quanto o melhor: menos atraso médio
+        // (o melhor costuma estar um ciclo inteiro mais longe, sem ganho audível).
+        let limit = if best_score > 0.0 { 0.95 * best_score } else { best_score };
+        let mut pick = 0usize;
+        for d in 0..=search {
+            // Só picos de verdade: as bordas da busca contam apenas se forem o melhor de todos.
+            let interior = d > 0 && d < search && self.scores[d] >= self.scores[d - 1] && self.scores[d] >= self.scores[d + 1];
+            if self.scores[d] >= limit && (interior || self.scores[d] >= best_score) {
+                pick = d;
+                break;
             }
         }
-        base_i as f32 + best as f32 + frac
+        base_i as f32 + pick as f32 + frac
     }
 }
 
@@ -241,6 +252,36 @@ mod tests {
                 let cents = 1200.0 * (got / want).log2();
                 assert!(cents.abs() < 3.0, "{semis:+} st em {f} Hz (modo {mode}): {got:.2} Hz, queria {want:.2} ({cents:+.1} cents)");
             }
+        }
+    }
+
+    #[test]
+    fn average_delay_is_low() {
+        // Atraso médio ponderado pelas janelas, para notas da guitarra.
+        for &(semis, f) in &[(-2.0f32, 82.41f32), (-2.0, 196.0), (-1.0, 329.63), (-5.0, 110.0)] {
+            let sr = 48000.0;
+            let shared = Arc::new(SlotShared::new(BuiltinKind::Pitch.defs(), &[semis, 0.0, 100.0, 1.0], false));
+            let mut p = PitchShift::new(sr, shared);
+            let (mut acc, mut wsum) = (0.0f64, 0.0f64);
+            let mut t = 0usize;
+            for _ in 0..(48000 / 128) {
+                let mut l: Vec<f32> = (0..128).map(|i| 0.5 * (2.0 * PI * f * (t + i) as f32 / sr).sin()).collect();
+                t += 128;
+                let mut r = vec![0.0; 128];
+                let mut st = false;
+                p.process(&mut l, &mut r, &mut st);
+                for tap in p.taps.iter() {
+                    let w = (PI * tap.pos as f32 / p.grain as f32).sin().powi(2) as f64;
+                    acc += w * tap.delay as f64;
+                    wsum += w;
+                }
+            }
+            let ms = acc / wsum / 48.0;
+            eprintln!("{semis:+} st em {f} Hz: atraso médio {ms:.2} ms");
+            // Limite físico: até um ciclo da nota para alinhar a fase + metade da varredura do grão.
+            let ratio = 2f64.powf(semis as f64 / 12.0);
+            let bound = 1000.0 / f as f64 + 0.5 * (1.0 - ratio).abs() * MODES[1].0 as f64 + 1.0;
+            assert!(ms < bound, "{semis:+} st em {f} Hz: atraso médio {ms:.2} ms (limite {bound:.2})");
         }
     }
 

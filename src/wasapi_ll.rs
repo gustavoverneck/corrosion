@@ -166,7 +166,7 @@ fn explain(e: WasapiError, what: &str) -> anyhow::Error {
 }
 
 /// Modo compartilhado de baixa latência (IAudioClient3), com recuo para o normal.
-fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Result<Opened> {
+fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32, timing: TimingMode) -> Result<Opened> {
     let label = if dir == Direction::Render { "saída" } else { "entrada" };
     let mut client = dev.get_iaudioclient().map_err(|e| explain(e, label))?;
     let mix = client.get_mixformat().map_err(|e| explain(e, label))?;
@@ -177,7 +177,7 @@ fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Resul
             let fund = p.fundamental.max(1);
             let want = if want_frames == 0 { p.min } else { want_frames };
             let frames = (want.div_ceil(fund) * fund).clamp(p.min, p.max.max(p.min));
-            if client.initialize_shared_audio_stream(&mix, TimingMode::Events, frames).is_ok() {
+            if client.initialize_shared_audio_stream(&mix, timing, frames).is_ok() {
                 let ms = frames as f32 * 1000.0 / sr as f32;
                 let note = if p.min < p.default {
                     format!("{label}: blocos de {frames} amostras ({ms:.1} ms)")
@@ -198,7 +198,15 @@ fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Resul
         (WaveFormat::new(32, 32, SampleType::Float, sr as usize, mix.get_nchannels() as usize, None), true)
     };
     client
-        .initialize_client(&fmt, dir, StreamMode::EventsShared { autoconvert, buffer_duration_hns: 0 }, None)
+        .initialize_client(
+            &fmt,
+            dir,
+            match timing {
+                TimingMode::Events => StreamMode::EventsShared { autoconvert, buffer_duration_hns: 0 },
+                TimingMode::Polling => StreamMode::PollingShared { autoconvert, buffer_duration_hns: 0 },
+            },
+            None,
+        )
         .map_err(|e| explain(e, label))?;
     let period = client.get_buffer_size().map_err(|e| explain(e, label))? / 2;
     let note = if autoconvert {
@@ -210,7 +218,7 @@ fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Resul
 }
 
 /// Modo exclusivo, com o tamanho de bloco pedido.
-fn open_exclusive(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Result<Opened> {
+fn open_exclusive(dev: &Device, dir: Direction, sr: u32, want_frames: u32, timing: TimingMode) -> Result<Opened> {
     use windows::Win32::Media::Audio::AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED;
     let label = if dir == Direction::Render { "saída" } else { "entrada" };
     let client = dev.get_iaudioclient().map_err(|e| explain(e, label))?;
@@ -238,30 +246,36 @@ fn open_exclusive(dev: &Device, dir: Direction, sr: u32, want_frames: u32) -> Re
     let period = client
         .calculate_aligned_period_near(calculate_period_100ns(want as i64, sr as i64), Some(128), &fmt)
         .map_err(|e| explain(e, label))?;
+    // Em polling (saída do modo duplex) o buffer tem folga de 4 blocos; quem
+    // controla a latência é o nível de preenchimento, mantido baixo pelo laço.
+    let mode_for = |p: i64| match timing {
+        TimingMode::Events => StreamMode::EventsExclusive { period_hns: p },
+        TimingMode::Polling => StreamMode::PollingExclusive { buffer_duration_hns: 4 * p, period_hns: p },
+    };
     let mut client = client;
-    match client.initialize_client(&fmt, dir, StreamMode::EventsExclusive { period_hns: period }, None) {
+    let mut period_used = period;
+    match client.initialize_client(&fmt, dir, mode_for(period), None) {
         Ok(()) => {}
         Err(e) if win_code(&e) == Some(AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) => {
             // O driver pede outro alinhamento: usa o tamanho que ele sugeriu.
             let frames = client.get_buffer_size().map_err(|e| explain(e, label))?;
             let aligned = calculate_period_100ns(frames as i64, sr as i64);
             client = dev.get_iaudioclient().map_err(|e| explain(e, label))?;
-            client
-                .initialize_client(&fmt, dir, StreamMode::EventsExclusive { period_hns: aligned }, None)
-                .map_err(|e| explain(e, label))?;
+            client.initialize_client(&fmt, dir, mode_for(aligned), None).map_err(|e| explain(e, label))?;
+            period_used = aligned;
         }
         Err(e) => return Err(explain(e, label)),
     }
-    let frames = client.get_buffer_size().map_err(|e| explain(e, label))?;
+    let frames = ((period_used as f64 * sr as f64 / 1e7).round() as u32).max(1);
     let ms = frames as f32 * 1000.0 / sr as f32;
     Ok(Opened { client, format: fmt, sample, period: frames, note: format!("{label}: exclusivo, blocos de {frames} amostras ({ms:.1} ms)") })
 }
 
-fn open(cfg_host: &str, dev: &Device, dir: Direction, sr: u32, want: u32) -> Result<Opened> {
+fn open(cfg_host: &str, dev: &Device, dir: Direction, sr: u32, want: u32, timing: TimingMode) -> Result<Opened> {
     if cfg_host == HOST_EXCLUSIVE {
-        open_exclusive(dev, dir, sr, want)
+        open_exclusive(dev, dir, sr, want, timing)
     } else {
-        open_shared(dev, dir, sr, want)
+        open_shared(dev, dir, sr, want, timing)
     }
 }
 
@@ -298,7 +312,218 @@ struct Info {
     note: String,
 }
 
-pub fn start(
+/// Codifica um quadro estéreo no formato da placa (mono soma os canais).
+#[inline]
+fn encode_frame(sample: Sample, ch: usize, bps: usize, fr: &mut [u8], l: f32, r: f32) {
+    if ch == 1 {
+        sample.encode(0.5 * (l + r), &mut fr[..bps]);
+    } else {
+        sample.encode(l, &mut fr[..bps]);
+        sample.encode(r, &mut fr[bps..2 * bps]);
+        for c in 2..ch {
+            sample.encode(0.0, &mut fr[c * bps..(c + 1) * bps]);
+        }
+    }
+}
+
+type Returned = (String, Producer<f32>, Box<OutState>);
+
+enum DuplexError {
+    /// Não deu certo, mas os dados voltaram: dá para tentar o modo separado.
+    Fallback(Returned),
+    /// Não dá para continuar (a placa travou ao abrir).
+    Fatal(anyhow::Error),
+}
+
+/// Tenta o modo duplex sincronizado; se não der, usa duas threads (entrada e saída separadas).
+pub fn start(cfg: &crate::engine::DeviceConfig, sr: u32, input: Producer<f32>, out: Box<OutState>, stats: Arc<Stats>) -> Result<Streams> {
+    match start_duplex(cfg, sr, input, out, stats.clone()) {
+        Ok(s) => Ok(s),
+        Err(DuplexError::Fatal(e)) => Err(e),
+        Err(DuplexError::Fallback((why, input, mut out))) => {
+            out.set_safety(cfg.safety);
+            let mut s = start_separate(cfg, sr, input, out, stats)?;
+            s.note = format!("{}; modo sincronizado indisponível ({why})", s.note);
+            Ok(s)
+        }
+    }
+}
+
+/// Duplex sincronizado: uma thread acorda quando chega a entrada, processa na
+/// hora e escreve na saída, mantendo o buffer de saída no mínimo. Elimina a
+/// espera entre as threads de entrada e saída (cerca de meio bloco + margem).
+fn start_duplex(
+    cfg: &crate::engine::DeviceConfig,
+    sr: u32,
+    input: Producer<f32>,
+    out: Box<OutState>,
+    stats: Arc<Stats>,
+) -> std::result::Result<Streams, DuplexError> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel::<std::result::Result<(Info, u16), Returned>>();
+    let (host, in_name, out_name, want, sel, margin) =
+        (cfg.host.clone(), cfg.input.clone(), cfg.output.clone(), cfg.buffer, cfg.input_channel, cfg.safety);
+    let stop2 = stop.clone();
+    let spawned = std::thread::Builder::new().name("corrosion-duplex".into()).spawn(move || {
+        duplex_thread(host, in_name, out_name, want, sel, margin, sr, input, out, stop2, stats, tx)
+    });
+    let handle = match spawned {
+        Ok(h) => h,
+        Err(e) => return Err(DuplexError::Fatal(anyhow!("não consegui criar a thread de áudio: {e}"))),
+    };
+    match rx.recv_timeout(Duration::from_secs(6)) {
+        Ok(Ok((info, in_ch))) => Ok(Streams {
+            stop,
+            threads: vec![handle],
+            period: info.period,
+            in_channels: in_ch,
+            out_channels: info.channels,
+            note: format!("sincronizado; {}", info.note),
+        }),
+        Ok(Err(ret)) => {
+            let _ = handle.join();
+            Err(DuplexError::Fallback(ret))
+        }
+        Err(_) => {
+            // A thread ficou presa abrindo a placa; ela sai sozinha quando destravar.
+            stop.store(true, Ordering::Relaxed);
+            Err(DuplexError::Fatal(anyhow!("a placa de som não respondeu. Feche outros programas de áudio e tente de novo")))
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn duplex_thread(
+    host: String,
+    in_name: String,
+    out_name: String,
+    want: u32,
+    sel: usize,
+    margin: usize,
+    sr: u32,
+    mut input: Producer<f32>,
+    mut out: Box<OutState>,
+    stop: Arc<AtomicBool>,
+    stats: Arc<Stats>,
+    tx: mpsc::Sender<std::result::Result<(Info, u16), Returned>>,
+) {
+    let _ = initialize_mta();
+    boost_thread();
+    let setup = (|| -> Result<_> {
+        let cdev = find_device(&in_name, Direction::Capture)?;
+        let rdev = find_device(&out_name, Direction::Render)?;
+        let ci = open(&host, &cdev, Direction::Capture, sr, want, TimingMode::Events)?;
+        let ro = open(&host, &rdev, Direction::Render, sr, want, TimingMode::Polling)?;
+        let h = ci.client.set_get_eventhandle().map_err(|e| anyhow!("{e}"))?;
+        let cap = ci.client.get_audiocaptureclient().map_err(|e| anyhow!("{e}"))?;
+        let rc = ro.client.get_audiorenderclient().map_err(|e| anyhow!("{e}"))?;
+        let cframes = ci.client.get_buffer_size().map_err(|e| anyhow!("{e}"))? as usize;
+        let rframes = ro.client.get_buffer_size().map_err(|e| anyhow!("{e}"))? as usize;
+        Ok((ci, ro, h, cap, rc, cframes, rframes))
+    })();
+    let (ci, ro, h, cap, rc, cframes, rframes) = match setup {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = tx.send(Err((format!("{e:#}"), input, out)));
+            return;
+        }
+    };
+    let exclusive = host == HOST_EXCLUSIVE;
+    let (cch, cbps, cba) = (ci.format.get_nchannels() as usize, ci.sample.bytes(), ci.format.get_blockalign() as usize);
+    let (rch, rbps, rba) = (ro.format.get_nchannels() as usize, ro.sample.bytes(), ro.format.get_blockalign() as usize);
+    let sel = sel.min(cch - 1);
+    let rsample = ro.sample;
+    // Nível mantido no buffer de saída logo após cada escrita: um bloco da maior
+    // das duas direções + a margem. É isso que define a latência da saída.
+    let target = (ci.period.max(ro.period) as usize + margin).min(rframes.saturating_sub(1)).max(1);
+    let tolerance = (ci.period as usize / 2).max(32);
+    let mut ibuf = vec![0u8; cframes * cba * 2];
+    let mut obytes = vec![0u8; (rframes + 2 * cframes + target) * rba];
+
+    out.set_safety(0);
+    let silence = vec![0u8; target * rba];
+    if rc.write_to_device(&silence, None).is_err() || ro.client.start_stream().is_err() || ci.client.start_stream().is_err() {
+        let _ = ro.client.stop_stream();
+        let _ = ci.client.stop_stream();
+        let _ = tx.send(Err(("não consegui iniciar as duas direções juntas".into(), input, out)));
+        return;
+    }
+    let note = format!("{}; {}; saída com {} amostras na fila", ci.note, ro.note, target);
+    let _ = tx.send(Ok((Info { channels: rch as u16, period: ci.period.max(ro.period), note }, cch as u16)));
+
+    'run: while !stop.load(Ordering::Relaxed) {
+        if h.wait_for_event(200).is_err() {
+            continue;
+        }
+        loop {
+            if !exclusive {
+                match cap.get_next_packet_size() {
+                    Ok(Some(0)) => break,
+                    Ok(_) => {}
+                    Err(_) => {
+                        stats.stream_error.store(true, Ordering::Relaxed);
+                        break 'run;
+                    }
+                }
+            }
+            let n = match cap.read_from_device(&mut ibuf) {
+                Ok((n, _)) => n as usize,
+                Err(_) => {
+                    stats.stream_error.store(true, Ordering::Relaxed);
+                    break 'run;
+                }
+            };
+            if n == 0 {
+                break;
+            }
+            for f in 0..n {
+                let off = f * cba + sel * cbps;
+                let _ = input.push(ci.sample.decode(&ibuf[off..off + cbps]));
+            }
+            let pad = match ro.client.get_current_padding() {
+                Ok(p) => p as usize,
+                Err(_) => {
+                    stats.stream_error.store(true, Ordering::Relaxed);
+                    break 'run;
+                }
+            };
+            if pad == 0 {
+                stats.xruns.fetch_add(1, Ordering::Relaxed);
+            }
+            // Correção de deriva: relógios de placas diferentes andam em ritmos
+            // levemente diferentes. Mantém o nível perto do alvo descartando ou
+            // completando com silêncio (raro: só quando passa da tolerância).
+            let after = pad + n;
+            let (drop, insert) = if after > target + tolerance {
+                ((after - target).min(n), 0)
+            } else if after + tolerance < target {
+                (0, target - after)
+            } else {
+                (0, 0)
+            };
+            obytes[..insert * rba].fill(0);
+            {
+                let data = &mut obytes[insert * rba..(insert + n) * rba];
+                out.render(n, |i, l, r| encode_frame(rsample, rch, rbps, &mut data[i * rba..(i + 1) * rba], l, r));
+            }
+            let start_f = if insert > 0 { 0 } else { drop };
+            let end_f = insert + n;
+            let space = rframes - pad.min(rframes);
+            let count = (end_f - start_f).min(space);
+            if count > 0 && rc.write_to_device(&obytes[start_f * rba..(start_f + count) * rba], None).is_err() {
+                stats.stream_error.store(true, Ordering::Relaxed);
+                break 'run;
+            }
+            if exclusive {
+                break;
+            }
+        }
+    }
+    let _ = ci.client.stop_stream();
+    let _ = ro.client.stop_stream();
+}
+
+fn start_separate(
     cfg: &crate::engine::DeviceConfig,
     sr: u32,
     mut input: Producer<f32>,
@@ -318,7 +543,7 @@ pub fn start(
             boost_thread();
             let setup = (|| -> Result<_> {
                 let dev = find_device(&name, Direction::Capture)?;
-                let o = open(&host, &dev, Direction::Capture, sr, want)?;
+                let o = open(&host, &dev, Direction::Capture, sr, want, TimingMode::Events)?;
                 let h = o.client.set_get_eventhandle().map_err(|e| anyhow!("{e}"))?;
                 let cap = o.client.get_audiocaptureclient().map_err(|e| anyhow!("{e}"))?;
                 let frames = o.client.get_buffer_size().map_err(|e| anyhow!("{e}"))? as usize;
@@ -392,7 +617,7 @@ pub fn start(
             boost_thread();
             let setup = (|| -> Result<_> {
                 let dev = find_device(&name, Direction::Render)?;
-                let o = open(&host, &dev, Direction::Render, sr, want)?;
+                let o = open(&host, &dev, Direction::Render, sr, want, TimingMode::Events)?;
                 let h = o.client.set_get_eventhandle().map_err(|e| anyhow!("{e}"))?;
                 let rc = o.client.get_audiorenderclient().map_err(|e| anyhow!("{e}"))?;
                 let frames = o.client.get_buffer_size().map_err(|e| anyhow!("{e}"))? as usize;
@@ -439,18 +664,7 @@ pub fn start(
                     continue;
                 }
                 let data = &mut bytes[..n * ba];
-                out.render(n, |i, l, r| {
-                    let fr = &mut data[i * ba..(i + 1) * ba];
-                    if ch == 1 {
-                        sample.encode(0.5 * (l + r), &mut fr[..bps]);
-                    } else {
-                        sample.encode(l, &mut fr[..bps]);
-                        sample.encode(r, &mut fr[bps..2 * bps]);
-                        for c in 2..ch {
-                            sample.encode(0.0, &mut fr[c * bps..(c + 1) * bps]);
-                        }
-                    }
-                });
+                out.render(n, |i, l, r| encode_frame(sample, ch, bps, &mut data[i * ba..(i + 1) * ba], l, r));
                 if rc.write_to_device(data, None).is_err() {
                     stats.stream_error.store(true, Ordering::Relaxed);
                     break;
