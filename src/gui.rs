@@ -57,12 +57,21 @@ pub struct App {
     selected: Option<usize>,
     show_device: bool,
     pending_cfg: DeviceConfig,
+    taps: Vec<std::time::Instant>,
+    show_editor: bool,
+    patterns: Vec<crate::rhythm::Pattern>,
+    copy_from: usize,
 }
 
 impl App {
     pub fn new(preset: Preset, preset_path: Option<PathBuf>) -> Self {
         let cfg = DeviceConfig::default();
         let master = Arc::new(Master::new(preset.ganho_entrada_db, preset.volume_saida_db));
+        match &preset.ritmo {
+            Some(r) => r.apply(&master.rhythm),
+            // Grade inicial do "Meu ritmo": um rock simples para começar a editar.
+            None => master.rhythm.copy_into_custom(&crate::rhythm::builtin_patterns()[1]),
+        }
         let slots = preset.blocos.iter().cloned().map(UiSlot::idle).collect();
         let mut app = Self {
             hosts: engine::host_names(),
@@ -86,6 +95,10 @@ impl App {
             selected: None,
             show_device: false,
             pending_cfg: DeviceConfig::default(),
+            taps: Vec::new(),
+            show_editor: false,
+            patterns: crate::rhythm::builtin_patterns(),
+            copy_from: 1,
         };
         app.refresh_devices();
         app
@@ -291,6 +304,7 @@ impl App {
             ganho_entrada_db: self.master.in_gain_db.get(),
             volume_saida_db: self.master.out_gain_db.get(),
             blocos: self.slots.iter().map(|s| s.spec.clone()).collect(),
+            ritmo: Some(crate::chain::RhythmPreset::capture(&self.master.rhythm)),
         }
     }
 
@@ -299,6 +313,9 @@ impl App {
         self.stop();
         self.master.in_gain_db.set(p.ganho_entrada_db);
         self.master.out_gain_db.set(p.volume_saida_db);
+        if let Some(r) = &p.ritmo {
+            r.apply(&self.master.rhythm);
+        }
         self.slots = p.blocos.iter().cloned().map(UiSlot::idle).collect();
         self.selected = None;
         self.preset = p;
@@ -661,6 +678,336 @@ impl App {
             Some("right") => self.swap_up(i + 1),
             _ => {}
         }
+    }
+
+    // ------------------------------------------------------------ ritmo e looper
+
+    fn tap_tempo(&mut self) {
+        let now = std::time::Instant::now();
+        if self.taps.last().is_some_and(|t| now.duration_since(*t).as_secs_f32() > 2.0) {
+            self.taps.clear();
+        }
+        self.taps.push(now);
+        if self.taps.len() > 5 {
+            self.taps.remove(0);
+        }
+        if self.taps.len() >= 2 {
+            let span = now.duration_since(self.taps[0]).as_secs_f32();
+            let bpm = 60.0 * (self.taps.len() - 1) as f32 / span;
+            self.master.rhythm.bpm.set(bpm.round().clamp(30.0, 320.0));
+        }
+    }
+
+    fn looper_cmd(&self, cmd: u32) {
+        self.master.rhythm.loop_cmd.store(cmd, Ordering::Relaxed);
+    }
+
+    fn ui_rhythm(&mut self, ui: &mut egui::Ui) {
+        use crate::rhythm::*;
+        let rc = self.master.rhythm.clone();
+        let running_audio = self.running.is_some();
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.spacing_mut().slider_width = 70.0;
+
+        // ---- linha 1: tempo, metrônomo, bateria
+        ui.horizontal(|ui| {
+            ui.set_min_height(34.0);
+            ui.add_sized([64.0, 20.0], egui::Label::new(RichText::new("Ritmo").font(display(18.0))));
+            let playing = rc.running.load(Ordering::Relaxed);
+            let (txt, fill, fg) = if playing { ("Parar", PLATE, INK) } else { ("Tocar", PATINA, BG) };
+            let b = egui::Button::new(RichText::new(txt).color(fg)).fill(fill).min_size(vec2(70.0, 28.0)).corner_radius(14);
+            if ui.add_enabled(running_audio, b).on_disabled_hover_text("Ligue o áudio primeiro").clicked() {
+                rc.running.store(!playing, Ordering::Relaxed);
+            }
+            let mut bpm = rc.bpm.get();
+            if ui
+                .add(egui::DragValue::new(&mut bpm).range(30.0..=320.0).speed(0.4).fixed_decimals(0).suffix(" BPM"))
+                .on_hover_text("Arraste ou clique para digitar")
+                .changed()
+            {
+                rc.bpm.set(bpm);
+            }
+            if ui.button("Tap").on_hover_text("Clique no ritmo da música (3 ou 4 vezes) para acertar o BPM").clicked() {
+                self.tap_tempo();
+            }
+            // LEDs dos tempos do compasso
+            let beats = rc.beats_in_bar.load(Ordering::Relaxed).clamp(1, 12) as usize;
+            let cur = rc.beat.load(Ordering::Relaxed) as usize;
+            let (rect, _) = ui.allocate_exact_size(vec2(beats as f32 * 16.0, 20.0), Sense::hover());
+            for b in 0..beats {
+                let c = pos2(rect.left() + 8.0 + b as f32 * 16.0, rect.center().y);
+                let lit = playing && b == cur;
+                let col = if b == 0 { BRASS } else { PATINA };
+                if lit {
+                    ui.painter().circle_filled(c, 8.0, dim(col, 0.25));
+                }
+                ui.painter().circle_filled(c, 5.0, if lit { col } else { dim(col, 0.18) });
+            }
+            ui.separator();
+
+            let mut metro = rc.metro_on.load(Ordering::Relaxed);
+            if ui.toggle_value(&mut metro, "Metrônomo").changed() {
+                rc.metro_on.store(metro, Ordering::Relaxed);
+            }
+            let mut mb = rc.metro_beats.load(Ordering::Relaxed);
+            egui::ComboBox::from_id_salt("compasso").width(58.0).selected_text(format!("{mb}/4")).show_ui(ui, |ui| {
+                for b in 2..=7u32 {
+                    ui.selectable_value(&mut mb, b, format!("{b}/4"));
+                }
+            });
+            rc.metro_beats.store(mb, Ordering::Relaxed);
+            let mut mdb = rc.metro_db.get();
+            ui.label(RichText::new("Vol.").small().color(INK_MUTED));
+            if ui.add(egui::Slider::new(&mut mdb, -40.0..=6.0).show_value(false)).on_hover_text("Volume do metrônomo").changed() {
+                rc.metro_db.set(mdb);
+            }
+            ui.separator();
+
+            let mut drums = rc.drums_on.load(Ordering::Relaxed);
+            if ui.toggle_value(&mut drums, "Bateria").changed() {
+                rc.drums_on.store(drums, Ordering::Relaxed);
+            }
+            let mut p = rc.pattern.load(Ordering::Relaxed) as usize;
+            let name = self.patterns.get(p).map(|x| x.name).unwrap_or("Meu ritmo");
+            egui::ComboBox::from_id_salt("estilo").width(120.0).selected_text(name).show_ui(ui, |ui| {
+                for (i, pat) in self.patterns.iter().enumerate() {
+                    ui.selectable_value(&mut p, i, pat.name);
+                }
+                ui.separator();
+                ui.selectable_value(&mut p, self.patterns.len(), "Meu ritmo");
+            });
+            rc.pattern.store(p as u32, Ordering::Relaxed);
+            let mut k = rc.kit.load(Ordering::Relaxed) as usize;
+            egui::ComboBox::from_id_salt("kit").width(96.0).selected_text(KITS[k.min(KITS.len() - 1)]).show_ui(ui, |ui| {
+                for (i, n) in KITS.iter().enumerate() {
+                    ui.selectable_value(&mut k, i, *n);
+                }
+            });
+            rc.kit.store(k as u32, Ordering::Relaxed);
+            let mut ddb = rc.drums_db.get();
+            ui.label(RichText::new("Vol.").small().color(INK_MUTED));
+            if ui.add(egui::Slider::new(&mut ddb, -40.0..=6.0).show_value(false)).on_hover_text("Volume da bateria").changed() {
+                rc.drums_db.set(ddb);
+            }
+            if ui.button("Criar meu ritmo").clicked() {
+                self.show_editor = true;
+            }
+        });
+
+        // ---- linha 2: looper
+        ui.horizontal(|ui| {
+            ui.set_min_height(34.0);
+            ui.add_sized([64.0, 20.0], egui::Label::new(RichText::new("Looper").font(display(18.0))));
+            let st = LoopState::from_u32(rc.loop_state.load(Ordering::Relaxed));
+            let (label, fill, fg, tip) = match st {
+                LoopState::Empty => ("Gravar", SIGNAL, INK, "Começa a gravar a primeira camada"),
+                LoopState::Armed => ("Aguardando o 1", dim(SIGNAL, 0.5), INK, "Começa a gravar no próximo tempo 1. Clique para cancelar"),
+                LoopState::Recording => ("Fechar loop", SIGNAL, INK, "Termina a gravação e começa a repetir"),
+                LoopState::Closing => ("Fechando no 1…", dim(SIGNAL, 0.5), INK, "O loop fecha no próximo tempo 1"),
+                LoopState::Playing => ("Sobrepor", BRASS, BG, "Grava uma nova camada por cima (overdub)"),
+                LoopState::Overdub | LoopState::Preparing => ("Parar de sobrepor", BRASS, BG, "Mantém a camada e volta a só tocar"),
+                LoopState::Stopped => ("Tocar loop", PATINA, BG, "Toca o loop desde o começo"),
+            };
+            let b = egui::Button::new(RichText::new(label).color(fg)).fill(fill).min_size(vec2(140.0, 28.0)).corner_radius(14);
+            if ui.add_enabled(running_audio, b).on_hover_text(format!("{tip} (atalho: Espaço)")).on_disabled_hover_text("Ligue o áudio primeiro").clicked() {
+                self.looper_cmd(CMD_MAIN);
+            }
+            let has_loop = !matches!(st, LoopState::Empty | LoopState::Armed);
+            if ui.add_enabled(has_loop && st != LoopState::Stopped, egui::Button::new("Parar")).clicked() {
+                self.looper_cmd(CMD_STOP);
+            }
+            if ui
+                .add_enabled(rc.can_undo.load(Ordering::Relaxed), egui::Button::new("Desfazer camada"))
+                .on_hover_text("Remove a última camada sobreposta")
+                .clicked()
+            {
+                self.looper_cmd(CMD_UNDO);
+            }
+            if ui.add_enabled(has_loop, egui::Button::new("Apagar")).clicked() {
+                self.looper_cmd(CMD_CLEAR);
+            }
+            // Barra de progresso do loop
+            let sr = self.running.as_ref().map(|r| r.sample_rate).unwrap_or(48000) as f32;
+            let len = rc.loop_len.load(Ordering::Relaxed) as f32;
+            let pos = rc.loop_pos.load(Ordering::Relaxed) as f32;
+            let layers = rc.loop_layers.load(Ordering::Relaxed);
+            let (frac, text) = match st {
+                LoopState::Empty => (0.0, "Vazio".to_string()),
+                LoopState::Armed => (0.0, "Esperando o tempo 1".to_string()),
+                LoopState::Recording | LoopState::Closing => (1.0, format!("Gravando: {:.1} s", len / sr)),
+                _ => (
+                    if len > 0.0 { pos / len } else { 0.0 },
+                    format!("{:.1} s de {:.1} s · {} {}", pos / sr, len / sr, layers, if layers == 1 { "camada" } else { "camadas" }),
+                ),
+            };
+            let col = match st {
+                LoopState::Recording | LoopState::Closing => SIGNAL,
+                LoopState::Overdub | LoopState::Preparing => BRASS,
+                _ => PATINA,
+            };
+            ui.add(egui::ProgressBar::new(frac).desired_width(300.0).fill(dim(col, 0.7)).text(text));
+            let mut ldb = rc.loop_db.get();
+            ui.label(RichText::new("Volume").small().color(INK_MUTED));
+            if ui.add(egui::Slider::new(&mut ldb, -40.0..=6.0).show_value(false)).changed() {
+                rc.loop_db.set(ldb);
+            }
+            let mut sync = rc.loop_sync.load(Ordering::Relaxed);
+            if ui
+                .checkbox(&mut sync, "Alinhar ao compasso")
+                .on_hover_text("Com o ritmo tocando, a gravação começa e termina no tempo 1, e o loop fica com compassos inteiros")
+                .changed()
+            {
+                rc.loop_sync.store(sync, Ordering::Relaxed);
+            }
+        });
+    }
+
+    fn ui_editor(&mut self, ctx: &egui::Context) {
+        use crate::rhythm::*;
+        if !self.show_editor {
+            return;
+        }
+        let rc = self.master.rhythm.clone();
+        let mut open = true;
+        egui::Window::new(RichText::new("Meu ritmo").font(display(20.0))).open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Compasso");
+                let mut beats = rc.custom_beats.load(Ordering::Relaxed);
+                egui::ComboBox::from_id_salt("ed_beats").width(60.0).selected_text(format!("{beats}/4")).show_ui(ui, |ui| {
+                    for b in 2..=7u32 {
+                        ui.selectable_value(&mut beats, b, format!("{b}/4"));
+                    }
+                });
+                rc.custom_beats.store(beats, Ordering::Relaxed);
+                ui.label("Cada tempo dividido em");
+                let mut spb = if rc.custom_spb.load(Ordering::Relaxed) == 3 { 1 } else { 0 };
+                if widgets::segmented(ui, &["4 (semicolcheias)", "3 (tercinas)"], &mut spb, PATINA) {
+                    rc.custom_spb.store(if spb == 1 { 3 } else { 4 }, Ordering::Relaxed);
+                }
+                let mut bpm = rc.bpm.get();
+                if ui.add(egui::DragValue::new(&mut bpm).range(30.0..=320.0).speed(0.4).fixed_decimals(0).suffix(" BPM")).changed() {
+                    rc.bpm.set(bpm);
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Começar a partir de");
+                egui::ComboBox::from_id_salt("ed_copy").width(130.0).selected_text(self.patterns[self.copy_from].name).show_ui(ui, |ui| {
+                    for (i, p) in self.patterns.iter().enumerate() {
+                        ui.selectable_value(&mut self.copy_from, i, p.name);
+                    }
+                });
+                if ui.button("Copiar").on_hover_text("Substitui a grade pelo estilo escolhido").clicked() {
+                    rc.copy_into_custom(&self.patterns[self.copy_from]);
+                }
+                if ui.button("Limpar grade").clicked() {
+                    for i in 0..NUM_INST {
+                        for s in 0..MAX_STEPS {
+                            rc.set_cell(i, s, 0);
+                        }
+                    }
+                }
+                let listening = rc.running.load(Ordering::Relaxed) && rc.drums_on.load(Ordering::Relaxed) && rc.pattern.load(Ordering::Relaxed) as usize == self.patterns.len();
+                let label = if listening { "Parar" } else { "Ouvir" };
+                if ui.add_enabled(self.running.is_some(), egui::Button::new(RichText::new(label).color(BG)).fill(PATINA)).on_disabled_hover_text("Ligue o áudio primeiro").clicked() {
+                    if listening {
+                        rc.running.store(false, Ordering::Relaxed);
+                    } else {
+                        rc.pattern.store(self.patterns.len() as u32, Ordering::Relaxed);
+                        rc.drums_on.store(true, Ordering::Relaxed);
+                        rc.running.store(true, Ordering::Relaxed);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+
+            // Grade: uma linha por instrumento, uma coluna por passo.
+            let steps = rc.custom_steps().min(MAX_STEPS);
+            let spb = rc.custom_spb.load(Ordering::Relaxed).max(1) as usize;
+            let playing_here = rc.running.load(Ordering::Relaxed) && rc.pattern.load(Ordering::Relaxed) as usize == self.patterns.len();
+            let cur = rc.step.load(Ordering::Relaxed) as usize;
+            let cell = 24.0;
+            let label_w = 118.0;
+            let beat_gap = 6.0;
+            let width = label_w + steps as f32 * (cell + 2.0) + (steps / spb) as f32 * beat_gap;
+            // números dos tempos
+            let (hdr, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
+            for s in (0..steps).step_by(spb) {
+                let x = hdr.left() + label_w + s as f32 * (cell + 2.0) + (s / spb) as f32 * beat_gap + cell / 2.0;
+                ui.painter().text(pos2(x, hdr.center().y), Align2::CENTER_CENTER, format!("{}", s / spb + 1), display(14.0), INK_MUTED);
+            }
+            for inst in 0..NUM_INST {
+                let (row, _) = ui.allocate_exact_size(vec2(width, cell + 2.0), Sense::hover());
+                ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, INST_NAMES[inst], FontId::proportional(14.0), INK);
+                for s in 0..steps {
+                    let x = row.left() + label_w + s as f32 * (cell + 2.0) + (s / spb) as f32 * beat_gap;
+                    let r = Rect::from_min_size(pos2(x, row.top() + 1.0), vec2(cell, cell));
+                    let id = egui::Id::new(("cell", inst, s));
+                    let resp = ui.interact(r, id, Sense::click());
+                    let mut v = rc.cell(inst, s);
+                    if resp.clicked() {
+                        // vazio → normal → acento → fantasma → vazio
+                        v = match v {
+                            0 => 2,
+                            2 => 3,
+                            3 => 1,
+                            _ => 0,
+                        };
+                        rc.set_cell(inst, s, v);
+                    }
+                    if resp.secondary_clicked() {
+                        v = 0;
+                        rc.set_cell(inst, s, 0);
+                    }
+                    let p = ui.painter();
+                    let on_beat = s % spb == 0;
+                    let bg = if playing_here && s == cur { dim(PATINA, 0.35) } else if on_beat { PLATE_HI } else { PLATE };
+                    p.rect_filled(r, 4.0, bg);
+                    if resp.hovered() {
+                        p.rect_stroke(r, 4.0, Stroke::new(1.0_f32, PATINA), StrokeKind::Inside);
+                    }
+                    let c = r.center();
+                    match v {
+                        1 => {
+                            p.circle_stroke(c, 5.5, Stroke::new(1.5_f32, INK_MUTED));
+                        }
+                        2 => {
+                            p.circle_filled(c, 6.0, INK);
+                        }
+                        3 => {
+                            p.circle_filled(c, 8.5, BRASS);
+                            p.circle_filled(c, 4.0, BG);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let legend = |ui: &mut egui::Ui, v: u8, text: &str| {
+                    let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                    let c = r.center();
+                    let p = ui.painter();
+                    match v {
+                        1 => {
+                            p.circle_stroke(c, 5.5, Stroke::new(1.5_f32, INK_MUTED));
+                        }
+                        2 => {
+                            p.circle_filled(c, 6.0, INK);
+                        }
+                        _ => {
+                            p.circle_filled(c, 8.5, BRASS);
+                            p.circle_filled(c, 4.0, BG);
+                        }
+                    }
+                    ui.label(RichText::new(text).small().color(INK_MUTED));
+                };
+                legend(ui, 2, "normal");
+                legend(ui, 3, "acento");
+                legend(ui, 1, "fantasma (bem fraco)");
+                ui.label(RichText::new("Clique para alternar · botão direito apaga").small().color(INK_MUTED));
+            });
+        });
+        self.show_editor = open;
     }
 
     fn ui_device_window(&mut self, ctx: &egui::Context) {
@@ -1032,6 +1379,9 @@ impl eframe::App for App {
         egui::Panel::bottom("bottom")
             .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(18, 6)))
             .show_inside(ui, |ui| self.ui_bottom(ui));
+        egui::Panel::bottom("rhythm")
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 8)).stroke(Stroke::new(1.0_f32, PLATE)))
+            .show_inside(ui, |ui| self.ui_rhythm(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 16)))
             .show_inside(ui, |ui| {
@@ -1043,6 +1393,11 @@ impl eframe::App for App {
             });
         let ctx = ui.ctx().clone();
         self.ui_device_window(&ctx);
+        self.ui_editor(&ctx);
+        // Espaço aciona o botão principal do looper (fora de campos de texto).
+        if self.running.is_some() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            self.looper_cmd(crate::rhythm::CMD_MAIN);
+        }
         ctx.request_repaint_after(Duration::from_millis(33));
     }
 

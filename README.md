@@ -8,8 +8,8 @@ Rig de guitarra em tempo real escrito em Rust: você liga a guitarra na placa de
 
 Baixe o `.exe` na página [Releases](../../releases):
 
-- **`corrosion-windows-wasapi.exe`**: funciona em qualquer PC, com latência maior.
-- **`corrosion-windows-asio.exe`**: latência baixa; precisa do driver ASIO da sua placa (ou ASIO4ALL/FlexASIO).
+- **`corrosion-windows-wasapi.exe`**: a recomendada. Funciona em qualquer PC e já tem latência baixa sem ASIO (veja abaixo).
+- **`corrosion-windows-asio.exe`**: igual, mais o suporte a drivers ASIO, para quem prefere usá-los.
 
 É só executar, não precisa instalar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado: clique em "Mais informações" → "Executar assim mesmo".
 
@@ -20,6 +20,8 @@ Baixe o `.exe` na página [Releases](../../releases):
 | **`.nam`** (Neural Amp Modeler) | amps, pedais, amp+caixa | Formato aberto e gratuito que virou o padrão de captura de amps. Milhares de capturas grátis no [TONE3000](https://www.tone3000.com). Lê WaveNet (A1), LSTM e o novo **A2**. |
 | **`.wav`** (IR) | caixa/gabinete, microfonação | Padrão universal de IR de caixa. Mono ou estéreo, 16/24/32 bits ou float, qualquer taxa (é reamostrada na carga). |
 | **`.vst3`** | qualquer efeito de terceiros | O formato de plugin mais usado no Windows e no Linux. Funciona com reverbs, delays, compressores e até sims de amp comerciais. |
+
+Também tem **metrônomo**, **bateria** com 13 ritmos prontos e 3 kits de timbre, um editor para **criar o seu próprio ritmo**, e um **looper** com camadas.
 
 Efeitos nativos (sem arquivo): **Afinação (pitch shifter)** para tocar em Eb, D, C… sem mexer nas tarraxas, Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong) e Reverb.
 
@@ -72,6 +74,18 @@ Adicione **Afinação (pitch)**: ele entra sozinho no começo da pedaleira, ante
 
 O pitch shifter usa grãos sobrepostos com alinhamento de fase por correlação: precisão de ±1 cent, cerca de 8 ms de latência extra e consumo baixo de CPU. Notas isoladas, riffs e power chords soam limpos; acordes muito cheios podem ter uma leve ondulação.
 
+### Ritmo, bateria e looper
+
+A faixa no rodapé controla tudo que tem tempo:
+
+- **Tocar/Parar** liga o relógio. Ajuste o **BPM** arrastando o número, ou clique em **Tap** três ou quatro vezes no ritmo da música.
+- **Metrônomo** com o tempo forte acentuado e compasso de 2/4 a 7/4.
+- **Bateria**: Pop, Rock, Balada, Metal, Punk, Funk, Disco, Hip-hop, Reggae, Bossa nova, Samba, Blues shuffle e Valsa, com os kits Acústica, Eletrônica e Vintage. Os sons são sintetizados pelo próprio app, então não há arquivos de amostra.
+- **Criar meu ritmo** abre uma grade com 10 instrumentos (bumbo, caixa, aro, palmas, chimbal fechado e aberto, condução, prato, tom e surdo). Escolha o compasso e se cada tempo se divide em 4 (semicolcheias) ou 3 (tercinas). Clique numa casa para alternar entre **normal**, **acento** e **fantasma**; o botão direito apaga. Dá para partir de um estilo pronto e editar com o ritmo tocando.
+- **Looper**: o botão principal (ou a tecla **Espaço**) faz Gravar → Fechar loop → Sobrepor → Parar de sobrepor. **Desfazer camada** tira a última sobreposição. Com o ritmo tocando e **Alinhar ao compasso** marcado, a gravação começa e termina no tempo 1, e o loop fica com compassos inteiros. O looper grava a guitarra já com os efeitos, até 60 segundos.
+
+BPM, estilo, kit, volumes e o seu ritmo ficam salvos no preset.
+
 ### Linha de comando
 
 ```bash
@@ -85,7 +99,8 @@ corrosion --render di.wav saida.wav meu.json  # processa um arquivo (testar timb
 
 A latência mostrada é `buffer de entrada + buffer de saída + margem`. Com buffer 64 e margem 32 a 48 kHz ficam cerca de 3,3 ms, mais 1–2 ms do conversor da placa. Abaixo de ~10 ms a maioria das pessoas não percebe.
 
-- Use ASIO (Windows) ou JACK (Linux). WASAPI e ALSA puro ficam mais altos.
+- **Windows sem ASIO**: o driver padrão do Corrosion é **WASAPI baixa latência**. Ele pede ao Windows 10/11 blocos menores que os 10 ms de sempre, e os outros programas (Discord, navegador) continuam funcionando. Entrada e saída rodam numa única thread sincronizada: o som que chega é processado e enviado na hora. Para o mínimo absoluto, escolha **WASAPI exclusivo** (a placa fica só para o Corrosion enquanto ele estiver ligado). A barra de status mostra os blocos que o Windows aceitou.
+- No Linux, prefira JACK/PipeWire; ALSA puro fica mais alto.
 - **Margem** (janela Placa de som): amostras extras entre entrada e saída. Deixe em 0–32; só aumente se ouvir estalos.
 - **DSP %** perto de 100% ou o contador de **falhas** subindo = estalos. Aumente o buffer, ou troque o modelo NAM por um "lite"/"feather".
 - Plugins VST3 que declaram latência própria aparecem com o número de amostras no título do bloco.
@@ -123,4 +138,5 @@ Testes: `cargo test --release`.
 - A **janela gráfica dos plugins VST3** ainda não abre: os parâmetros aparecem como controles deslizantes no bloco. Os valores alterados são salvos no preset.
 - O NAM **não é reamostrado**: se a placa estiver em 44,1 kHz e o modelo for de 48 kHz, aparece um aviso. Deixe a placa em 48 kHz.
 - VST2, CLAP e AU não são lidos (VST3 cobre a grande maioria dos plugins no Windows/Linux).
-- Testado no Linux. No Windows deve compilar igual, mas não foi testado.
+- O pitch shifter soma alguns milissegundos (até um ciclo da nota mais a varredura do grão), e acordes muito cheios podem ondular um pouco.
+- O looper é apagado ao trocar de placa de som ou reiniciar o áudio.

@@ -37,6 +37,7 @@ pub enum Cmd {
 
 /// Controles globais (lidos pela thread de áudio).
 pub struct Master {
+    pub rhythm: Arc<crate::rhythm::RhythmCtl>,
     pub in_gain_db: AtomicF32,
     pub out_gain_db: AtomicF32,
     pub mute: AtomicBool,
@@ -47,6 +48,7 @@ pub struct Master {
 impl Master {
     pub fn new(in_db: f32, out_db: f32) -> Self {
         Self {
+            rhythm: Arc::new(crate::rhythm::RhythmCtl::default()),
             in_gain_db: AtomicF32::new(in_db),
             out_gain_db: AtomicF32::new(out_db),
             mute: AtomicBool::new(false),
@@ -95,6 +97,7 @@ struct Engine {
     out_g: [Smoothed; 2],
     lim: f32,
     lim_rel: f32,
+    rhythm: crate::rhythm::Rhythm,
 }
 
 impl Engine {
@@ -148,6 +151,8 @@ impl Engine {
         if !stereo {
             r.copy_from_slice(l);
         }
+        // Looper (grava a guitarra já com efeitos), bateria e metrônomo.
+        self.rhythm.process(l, r);
 
         let out = if self.master.mute.load(Ordering::Relaxed) { 0.0 } else { db_to_gain(self.master.out_gain_db.get()) };
         self.out_g[0].apply(l, out);
@@ -372,6 +377,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         out_g: [Smoothed::new(0.0); 2],
         lim: 1.0,
         lim_rel: crate::dsp::time_coef(80.0, sr as f32),
+        rhythm: crate::rhythm::Rhythm::new(sr as f32, master.rhythm.clone()),
     };
 
     #[cfg(windows)]
@@ -685,6 +691,7 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         out_g: [Smoothed::new(db_to_gain(master.out_gain_db.get())); 2],
         lim: 1.0,
         lim_rel: 0.999,
+        rhythm: crate::rhythm::Rhythm::new(48000.0, master.rhythm.clone()),
     };
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();

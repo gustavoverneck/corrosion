@@ -9,11 +9,15 @@
 //!   corrosion --testar-placa [segundos]           abre a placa padrão (sem interface) e
 //!                                                 mostra latência, CPU e falhas
 
+// No Windows, a versão final abre só a janela do app, sem o terminal junto.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod chain;
 mod dsp;
 mod engine;
 mod gui;
 mod params;
+mod rhythm;
 mod theme;
 mod tuner;
 #[cfg(windows)]
@@ -28,6 +32,12 @@ use std::sync::Arc;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Sem terminal próprio: comandos como --listar escrevem no console de onde foram chamados.
+    #[cfg(windows)]
+    if args.first().is_some_and(|a| a.starts_with('-')) {
+        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
     match args.first().map(String::as_str) {
         Some("--listar") | Some("--list") => list(),
         Some("--render") => {

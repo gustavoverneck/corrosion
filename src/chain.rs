@@ -51,12 +51,102 @@ pub struct Preset {
     pub volume_saida_db: f32,
     #[serde(default)]
     pub blocos: Vec<SlotSpec>,
+    #[serde(default)]
+    pub ritmo: Option<RhythmPreset>,
+}
+
+/// Ritmo, metrônomo, bateria e looper salvos no preset.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RhythmPreset {
+    pub bpm: f32,
+    pub metronomo: bool,
+    pub metronomo_db: f32,
+    pub compasso: u32,
+    pub bateria: bool,
+    /// Nome do estilo ("Rock", "Pop"...) ou "Meu ritmo".
+    pub estilo: String,
+    pub kit: String,
+    pub bateria_db: f32,
+    pub looper_db: f32,
+    pub alinhar_looper: bool,
+    pub meu_ritmo: CustomPatternSpec,
+}
+
+/// Grade do ritmo personalizado, legível no JSON: uma linha por instrumento,
+/// com X = acento, x = normal, o = fantasma, . = pausa.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CustomPatternSpec {
+    pub tempos: u32,
+    pub subdivisao: u32,
+    pub grade: Vec<(String, String)>,
+}
+
+impl RhythmPreset {
+    pub fn capture(c: &crate::rhythm::RhythmCtl) -> Self {
+        use crate::rhythm::*;
+        use std::sync::atomic::Ordering::Relaxed;
+        let pats = builtin_patterns();
+        let p = c.pattern.load(Relaxed) as usize;
+        let steps = c.custom_steps();
+        let grade = (0..NUM_INST)
+            .map(|i| {
+                let row: String = (0..steps).map(|s| ['.', 'o', 'x', 'X'][c.cell(i, s) as usize]).collect();
+                (INST_NAMES[i].to_string(), row)
+            })
+            .filter(|(_, row)| row.chars().any(|ch| ch != '.'))
+            .collect();
+        Self {
+            bpm: c.bpm.get(),
+            metronomo: c.metro_on.load(Relaxed),
+            metronomo_db: c.metro_db.get(),
+            compasso: c.metro_beats.load(Relaxed),
+            bateria: c.drums_on.load(Relaxed),
+            estilo: pats.get(p).map(|x| x.name.to_string()).unwrap_or_else(|| "Meu ritmo".into()),
+            kit: KITS[(c.kit.load(Relaxed) as usize).min(KITS.len() - 1)].to_string(),
+            bateria_db: c.drums_db.get(),
+            looper_db: c.loop_db.get(),
+            alinhar_looper: c.loop_sync.load(Relaxed),
+            meu_ritmo: CustomPatternSpec { tempos: c.custom_beats.load(Relaxed), subdivisao: c.custom_spb.load(Relaxed), grade },
+        }
+    }
+
+    pub fn apply(&self, c: &crate::rhythm::RhythmCtl) {
+        use crate::rhythm::*;
+        use std::sync::atomic::Ordering::Relaxed;
+        let pats = builtin_patterns();
+        c.bpm.set(self.bpm.clamp(30.0, 320.0));
+        c.metro_on.store(self.metronomo, Relaxed);
+        c.metro_db.set(self.metronomo_db);
+        c.metro_beats.store(self.compasso.clamp(1, 12), Relaxed);
+        c.drums_on.store(self.bateria, Relaxed);
+        let idx = pats.iter().position(|p| p.name == self.estilo).unwrap_or(pats.len());
+        c.pattern.store(idx as u32, Relaxed);
+        c.kit.store(KITS.iter().position(|k| *k == self.kit).unwrap_or(0) as u32, Relaxed);
+        c.drums_db.set(self.bateria_db);
+        c.loop_db.set(self.looper_db);
+        c.loop_sync.store(self.alinhar_looper, Relaxed);
+        c.custom_beats.store(self.meu_ritmo.tempos.clamp(1, 8), Relaxed);
+        c.custom_spb.store(if self.meu_ritmo.subdivisao == 3 { 3 } else { 4 }, Relaxed);
+        for i in 0..NUM_INST {
+            for s in 0..MAX_STEPS {
+                c.set_cell(i, s, 0);
+            }
+        }
+        for (name, row) in &self.meu_ritmo.grade {
+            if let Some(i) = INST_NAMES.iter().position(|n| n == name) {
+                for (s, ch) in row.chars().enumerate().take(MAX_STEPS) {
+                    c.set_cell(i, s, match ch { 'X' => 3, 'x' => 2, 'o' => 1, _ => 0 });
+                }
+            }
+        }
+    }
 }
 
 impl Default for Preset {
     fn default() -> Self {
         let b = |e| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado: false, valores: vec![] };
         Self {
+            ritmo: None,
             nome: "Inicial".into(),
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
