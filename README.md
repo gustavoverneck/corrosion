@@ -62,9 +62,10 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 2. Clique em **Ligar**.
 3. A cadeia aparece como uma **pedaleira**: o sinal vai da Entrada, à esquerda, até a Saída, à direita. Use **Adicionar** para colocar um amp NAM, uma caixa por IR, um plugin VST3 ou um efeito do Corrosion.
 4. Gire os knobs arrastando para cima ou para baixo, ou com a roda do mouse. **Shift** dá ajuste fino e **duplo clique** volta ao valor padrão. O footswitch liga e desliga o pedal.
-5. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, e também para mover ou remover o pedal.
-6. Ajuste o **Ganho** (no topo) para o medidor de entrada chegar perto do amarelo nas palhetadas fortes. O **Volume** vai até +36 dB; o limitador de proteção (na janela da placa de som) segura picos acima de −1 dBFS.
-7. **Salvar** guarda tudo num `.json`. Caminhos relativos no preset valem a partir da pasta do próprio preset.
+5. O footswitch da **Entrada** liga o **som direto**: desliga todos os pedais de uma vez para ouvir a guitarra sem efeitos (a troca é suave, sem estalo; ritmo e looper continuam). O afinador sempre usa o som direto da guitarra, com ou sem efeitos.
+6. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, e também para mover ou remover o pedal.
+7. Ajuste o **Ganho** (no topo) para o medidor de entrada chegar perto do amarelo nas palhetadas fortes. O **Volume** vai até +36 dB; o limitador de proteção (na janela da placa de som) segura picos acima de −1 dBFS.
+8. **Salvar** guarda tudo num `.json`. Caminhos relativos no preset valem a partir da pasta do próprio preset.
 
 Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
 

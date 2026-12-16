@@ -43,6 +43,8 @@ pub struct Master {
     pub mute: AtomicBool,
     pub tuner: AtomicBool,
     pub limiter: AtomicBool,
+    /// Som direto: desliga a cadeia inteira (ritmo e looper continuam).
+    pub bypass_all: AtomicBool,
 }
 
 impl Master {
@@ -54,6 +56,7 @@ impl Master {
             mute: AtomicBool::new(false),
             tuner: AtomicBool::new(false),
             limiter: AtomicBool::new(true),
+            bypass_all: AtomicBool::new(false),
         }
     }
 }
@@ -152,6 +155,11 @@ struct Engine {
     lim: f32,
     lim_rel: f32,
     rhythm: crate::rhythm::Rhythm,
+    /// Cópia do sinal antes da cadeia, para o crossfade do som direto.
+    dry: Vec<f32>,
+    /// 0 = com efeitos, 1 = som direto (anda em rampa de ~12 ms).
+    bypass_mix: f32,
+    bypass_step: f32,
 }
 
 impl Engine {
@@ -196,14 +204,38 @@ impl Engine {
         }
         self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get()));
 
-        let mut stereo = false;
-        for slot in self.slots.iter_mut() {
-            if !slot.shared.bypassed() {
-                slot.proc.process(l, r, &mut stereo);
-            }
-        }
-        if !stereo {
+        let want: f32 = if self.master.bypass_all.load(Ordering::Relaxed) { 1.0 } else { 0.0 };
+        if want >= 1.0 && self.bypass_mix >= 1.0 {
+            // Som direto: a cadeia nem roda.
             r.copy_from_slice(l);
+        } else {
+            let fading = self.bypass_mix > 0.0 || want > 0.0;
+            if fading {
+                self.dry[..n].copy_from_slice(l);
+            }
+            let mut stereo = false;
+            for slot in self.slots.iter_mut() {
+                if !slot.shared.bypassed() {
+                    slot.proc.process(l, r, &mut stereo);
+                }
+            }
+            if !stereo {
+                r.copy_from_slice(l);
+            }
+            if fading {
+                // Crossfade entre o som com efeitos e o direto: troca sem estalo.
+                for i in 0..n {
+                    self.bypass_mix = if want > self.bypass_mix {
+                        (self.bypass_mix + self.bypass_step).min(want)
+                    } else {
+                        (self.bypass_mix - self.bypass_step).max(want)
+                    };
+                    let m = self.bypass_mix;
+                    let d = self.dry[i];
+                    l[i] = l[i] * (1.0 - m) + d * m;
+                    r[i] = r[i] * (1.0 - m) + d * m;
+                }
+            }
         }
         // Looper (grava a guitarra já com efeitos), bateria e metrônomo.
         self.rhythm.process(l, r);
@@ -433,6 +465,9 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         lim: 1.0,
         lim_rel: crate::dsp::time_coef(80.0, sr as f32),
         rhythm: crate::rhythm::Rhythm::new(sr as f32, master.rhythm.clone()),
+        dry: vec![0.0; MAX_BLOCK],
+        bypass_mix: 0.0,
+        bypass_step: 1.0 / (0.012 * sr as f32),
     };
 
     #[cfg(windows)]
@@ -763,6 +798,9 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         lim: 1.0,
         lim_rel: 0.999,
         rhythm: crate::rhythm::Rhythm::new(48000.0, master.rhythm.clone()),
+        dry: vec![0.0; MAX_BLOCK],
+        bypass_mix: 0.0,
+        bypass_step: 1.0 / (0.012 * 48000.0),
     };
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();
@@ -774,4 +812,34 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         or.extend_from_slice(&e.r[..n]);
     }
     (ol, or, t0.elapsed().as_secs_f32())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chain::{build_slot, SlotKind, SlotSpec};
+    use crate::dsp::effects::BuiltinKind;
+
+    fn chain_plus_12db() -> Vec<Slot> {
+        let spec = SlotSpec { kind: SlotKind::Nativo { efeito: BuiltinKind::Gain }, desligado: false, valores: vec![12.0] };
+        let b = build_slot(&spec, 48000.0).unwrap();
+        vec![Slot { proc: b.proc, shared: b.shared }]
+    }
+
+    #[test]
+    fn direct_sound_bypasses_the_whole_chain() {
+        let input: Vec<f32> = (0..9600).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect();
+        let master = Arc::new(Master::new(0.0, 0.0));
+        let (wet, _, _) = render_offline(chain_plus_12db(), &input, master.clone());
+        master.bypass_all.store(true, Ordering::Relaxed);
+        let (dry, dry_r, _) = render_offline(chain_plus_12db(), &input, master);
+        let g = db_to_gain(12.0);
+        for i in 2000..input.len() {
+            assert!((wet[i] - input[i] * g).abs() < 1e-4, "com efeitos, amostra {i}");
+            assert!((dry[i] - input[i]).abs() < 1e-5 && (dry_r[i] - input[i]).abs() < 1e-5, "som direto, amostra {i}");
+        }
+        // A troca é em rampa (sem degrau): nos primeiros 12 ms o som vai do efeito ao direto.
+        let mid = 300;
+        assert!(dry[mid].abs() > input[mid].abs() * 1.01 || input[mid].abs() < 1e-3, "deveria estar no meio da rampa");
+    }
 }

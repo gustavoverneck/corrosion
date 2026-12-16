@@ -543,7 +543,7 @@ impl App {
             ui.set_min_height(board_h);
             let mut jacks: Vec<(egui::Pos2, egui::Pos2)> = Vec::new();
 
-            let r = terminal(ui, "Entrada", in_db);
+            let r = input_terminal(ui, in_db, &self.master);
             jacks.push((r.left_center(), pos2(r.right(), r.center().y)));
 
             let n = self.slots.len();
@@ -571,6 +571,16 @@ impl App {
             }
         });
 
+        if self.master.bypass_all.load(Ordering::Relaxed) {
+            let veil = Rect::from_min_max(pos2(board_rect.left() + 112.0, board_rect.top()), board_rect.right_bottom());
+            let p = ui.painter();
+            p.rect_filled(veil, 12.0, dim(WELL, 0.72));
+            let banner = Rect::from_center_size(veil.center(), vec2(380.0, 64.0));
+            p.rect_filled(banner, 10.0, PANEL);
+            p.rect_stroke(banner, 10.0, Stroke::new(1.0_f32, BRASS), StrokeKind::Inside);
+            p.text(banner.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, "Som direto", display(20.0), BRASS);
+            p.text(banner.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, "Efeitos desligados. Use o footswitch da Entrada para voltar.", FontId::proportional(12.5), INK_MUTED);
+        }
         if let Some(spec) = add {
             self.add_slot(spec);
         }
@@ -1251,6 +1261,33 @@ fn pedal_name(kind: &SlotKind) -> String {
 }
 
 /// Terminal de entrada/saída nas pontas da pedaleira, com LED de nível.
+/// Entrada da pedaleira: nível + footswitch "Sem efeitos" (som direto da guitarra).
+fn input_terminal(ui: &mut egui::Ui, db: f32, master: &Master) -> Rect {
+    let direct = master.bypass_all.load(Ordering::Relaxed);
+    let (rect, _) = ui.allocate_exact_size(vec2(86.0, 236.0), Sense::hover());
+    let p = ui.painter().clone();
+    p.rect_filled(rect, 8.0, PANEL);
+    let border = if direct { Stroke::new(1.5_f32, BRASS) } else { Stroke::new(1.0_f32, PLATE) };
+    p.rect_stroke(rect, 8.0, border, StrokeKind::Inside);
+    p.text(pos2(rect.center().x, rect.top() + 18.0), Align2::CENTER_CENTER, "Entrada", FontId::proportional(13.0), INK_MUTED);
+    let led = pos2(rect.center().x, rect.top() + 44.0);
+    let col = if db > -3.0 { SIGNAL } else if db > -12.0 { BRASS } else { PATINA };
+    let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0);
+    p.circle_filled(led, 9.0 * a.max(0.01), dim(col, 0.25 * a));
+    p.circle_filled(led, 4.0, if a > 0.05 { col } else { dim(col, 0.15) });
+    let (txt, tcol) = if direct { ("Som direto", BRASS) } else { ("Com efeitos", INK_MUTED) };
+    p.text(pos2(rect.center().x, rect.bottom() - 74.0), Align2::CENTER_CENTER, txt, FontId::proportional(12.5), tcol);
+    let sw = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 62.0), rect.right_bottom() - vec2(0.0, 8.0));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(sw).layout(Layout::top_down(Align::Center)));
+    // LED aceso = som direto (efeitos desligados).
+    let resp = widgets::footswitch(&mut child, direct, BRASS)
+        .on_hover_text("Sem efeitos: ouve o som direto da guitarra, sem nenhum pedal. Ritmo e looper continuam.");
+    if resp.clicked() {
+        master.bypass_all.store(!direct, Ordering::Relaxed);
+    }
+    rect
+}
+
 fn terminal(ui: &mut egui::Ui, label: &str, db: f32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(64.0, 120.0), Sense::hover());
     let p = ui.painter();
