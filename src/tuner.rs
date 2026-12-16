@@ -89,8 +89,14 @@ fn to_reading(hz: f32) -> Reading {
 
 /// YIN: diferença quadrática média normalizada + limiar absoluto + interpolação parabólica.
 pub fn yin(x: &[f32], sr: f32, d: &mut Vec<f32>) -> Option<f32> {
-    let tau_min = (sr / MAX_HZ) as usize;
-    let tau_max = ((sr / MIN_HZ) as usize).min(x.len() / 2);
+    yin_range(x, sr, d, MIN_HZ, MAX_HZ)
+}
+
+/// YIN numa faixa de frequências escolhida. `d` deve ter capacidade para
+/// `sr / min_hz + 1` valores, senão aloca (evite na thread de áudio).
+pub fn yin_range(x: &[f32], sr: f32, d: &mut Vec<f32>, min_hz: f32, max_hz: f32) -> Option<f32> {
+    let tau_min = (sr / max_hz) as usize;
+    let tau_max = ((sr / min_hz) as usize).min(x.len() / 2);
     let len = x.len() - tau_max;
     d.clear();
     d.resize(tau_max + 1, 0.0);

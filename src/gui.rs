@@ -590,7 +590,7 @@ impl App {
         if self.instrument == Instrument::Sax {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Afinador mostra a nota").small().color(INK_MUTED));
-                let opts: [(i32, &str); 3] = [(0, "de concerto (Dó)"), (2, "escrita para sax em Si♭ (soprano, tenor)"), (9, "escrita para sax em Mi♭ (alto, barítono)")];
+                let opts: [(i32, &str); 3] = [(0, "de concerto (Dó)"), (2, "escrita para sax em Sib (soprano, tenor)"), (9, "escrita para sax em Mib (alto, barítono)")];
                 let cur = opts.iter().find(|o| o.0 == self.transpose).map(|o| o.1).unwrap_or(opts[0].1);
                 egui::ComboBox::from_id_salt("transpose").width(300.0).selected_text(cur).show_ui(ui, |ui| {
                     for (v, label) in opts {
@@ -708,8 +708,8 @@ impl App {
             ui.label(RichText::new("Efeitos do Corrosion").small().color(INK_MUTED));
             use BuiltinKind::*;
             let order: &[BuiltinKind] = match instrument {
-                Instrument::Sax => &[MicPre, Harmony, Doubler, Radio, Gate, Compressor, Eq, Chorus, Delay, Reverb, Pitch, Drive, Gain, CabSim],
-                Instrument::Guitarra => &[Pitch, Gate, Compressor, Drive, Eq, CabSim, Chorus, Delay, Reverb, Gain, Harmony, Doubler, Radio, MicPre],
+                Instrument::Sax => &[MicPre, SmartHarmony, Harmony, Doubler, Radio, Gate, Compressor, Eq, Chorus, Delay, Reverb, Pitch, Drive, Gain, CabSim],
+                Instrument::Guitarra => &[Pitch, Gate, Compressor, Drive, Eq, CabSim, Chorus, Delay, Reverb, Gain, SmartHarmony, Harmony, Doubler, Radio, MicPre],
             };
             for &k in order {
                 if ui.button(k.label()).clicked() {
@@ -1326,7 +1326,7 @@ fn category(kind: &SlotKind) -> (Color32, &'static str) {
             BuiltinKind::Eq | BuiltinKind::Gain => (STEEL, "Tom e volume"),
             BuiltinKind::Pitch => (COPPER, "Muda a afinação"),
             BuiltinKind::MicPre => (STEEL, "Microfone"),
-            BuiltinKind::Doubler | BuiltinKind::Harmony => (PATINA, "Vozes"),
+            BuiltinKind::Doubler | BuiltinKind::Harmony | BuiltinKind::SmartHarmony => (PATINA, "Vozes"),
             BuiltinKind::Radio => (BRASS, "Distorção de caráter"),
             BuiltinKind::CabSim => (COPPER, "Caixa por filtros"),
             BuiltinKind::Chorus => (PATINA, "Modulação"),
@@ -1467,7 +1467,7 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool) -> (Rect, 
             }
             _ => None,
         })
-        .take(2)
+        .take(if knob_ids.len() <= 2 { 4 } else { 2 })
         .collect();
     for (n, line) in choices.iter().enumerate() {
         let y = rect.bottom() - 70.0 - (choices.len() - 1 - n) as f32 * 15.0;
@@ -1496,6 +1496,15 @@ fn tuning_names(semis: i32) -> String {
 
 fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32) {
     let defs = s.spec.kind.defs();
+    if matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::SmartHarmony }) {
+        ui.label(RichText::new("Escolha o tom e a escala da música. A harmonia detecta a nota que você toca e escolhe o intervalo dentro da escala: sobre o Mi em Dó maior, a 3ª acima é Sol; sobre o Fá, é Lá.").color(INK));
+        ui.label(
+            RichText::new("Para sax, use \"Tom escrito para\" e escolha o tom como está na sua partitura. Funciona com uma nota por vez; notas fora da escala recebem harmonia paralela.")
+                .small()
+                .color(INK_MUTED),
+        );
+        ui.add_space(6.0);
+    }
     if matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch }) {
         let semis = s.shared.p(0).round() as i32;
         let txt = if semis == 0 {
@@ -1522,28 +1531,45 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
             }
         }
     });
-    for (k, d) in defs.iter().enumerate() {
-        match d.kind {
-            ParamKind::Toggle => {
-                ui.horizontal(|ui| {
-                    let mut b = s.shared.p(k) > 0.5;
-                    if widgets::toggle(ui, &mut b, d.name, accent).changed() {
-                        s.shared.params[k].set(if b { 1.0 } else { 0.0 });
-                    }
-                });
+    // Escolhas e chaves lado a lado (quebram linha quando falta espaço).
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(16.0, 10.0);
+        for (k, d) in defs.iter().enumerate() {
+            match d.kind {
+                ParamKind::Toggle => {
+                    ui.horizontal(|ui| {
+                        let mut b = s.shared.p(k) > 0.5;
+                        if widgets::toggle(ui, &mut b, d.name, accent).changed() {
+                            s.shared.params[k].set(if b { 1.0 } else { 0.0 });
+                        }
+                    });
+                }
+                ParamKind::Choice(opts) => {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(d.name).color(INK_MUTED));
+                        let mut idx = (s.shared.p(k).round() as usize).min(opts.len() - 1);
+                        // Poucas opções: botões lado a lado. Muitas (ex.: 12 tons): lista suspensa.
+                        let changed = if opts.len() <= 6 {
+                            widgets::segmented(ui, opts, &mut idx, accent)
+                        } else {
+                            let mut c = false;
+                            egui::ComboBox::from_id_salt(("insp_choice", i, k)).width(130.0).selected_text(opts[idx]).show_ui(ui, |ui| {
+                                for (j, o) in opts.iter().enumerate() {
+                                    c |= ui.selectable_value(&mut idx, j, *o).changed();
+                                }
+                            });
+                            c
+                        };
+                        if changed {
+                            s.shared.params[k].set(idx as f32);
+                        }
+                    });
+                }
+                _ => {}
             }
-            ParamKind::Choice(opts) => {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(d.name).color(INK_MUTED));
-                    let mut idx = (s.shared.p(k).round() as usize).min(opts.len() - 1);
-                    if widgets::segmented(ui, opts, &mut idx, accent) {
-                        s.shared.params[k].set(idx as f32);
-                    }
-                });
-            }
-            _ => {}
         }
-    }
+    });
 
     if let Some(vst) = s.vst.as_mut() {
         let SlotKind::Vst3 { parametros, .. } = &mut s.spec.kind else { return };

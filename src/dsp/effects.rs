@@ -23,12 +23,14 @@ pub enum BuiltinKind {
     Doubler,
     Harmony,
     Radio,
+    SmartHarmony,
 }
 
 impl BuiltinKind {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [BuiltinKind; 14] = [
+    pub const ALL: [BuiltinKind; 15] = [
         BuiltinKind::MicPre,
+        BuiltinKind::SmartHarmony,
         BuiltinKind::Harmony,
         BuiltinKind::Doubler,
         BuiltinKind::Radio,
@@ -58,7 +60,8 @@ impl BuiltinKind {
             BuiltinKind::Pitch => "Afinação (pitch)",
             BuiltinKind::MicPre => "Pré de microfone",
             BuiltinKind::Doubler => "Dobrador",
-            BuiltinKind::Harmony => "Harmonia",
+            BuiltinKind::Harmony => "Harmonia (intervalo fixo)",
+            BuiltinKind::SmartHarmony => "Harmonia no tom",
             BuiltinKind::Radio => "Rádio / Lo-fi",
         }
     }
@@ -78,6 +81,7 @@ impl BuiltinKind {
             BuiltinKind::MicPre => super::vocal::MICPRE,
             BuiltinKind::Doubler => super::vocal::DOUBLER,
             BuiltinKind::Harmony => super::vocal::HARMONY,
+            BuiltinKind::SmartHarmony => super::vocal::SMART_HARMONY,
             BuiltinKind::Radio => super::vocal::RADIO,
         }
     }
@@ -96,6 +100,7 @@ impl BuiltinKind {
             BuiltinKind::MicPre => Box::new(super::vocal::MicPre::new(sr, shared)),
             BuiltinKind::Doubler => Box::new(super::vocal::Doubler::new(sr, shared)),
             BuiltinKind::Harmony => Box::new(super::vocal::Harmony::new(sr, shared)),
+            BuiltinKind::SmartHarmony => Box::new(super::vocal::SmartHarmony::new(sr, shared)),
             BuiltinKind::Radio => Box::new(super::vocal::Radio::new(sr, shared)),
             BuiltinKind::Gain => Box::new(Gain { shared, g: Smoothed::new(1.0), g2: Smoothed::new(1.0) }),
         }

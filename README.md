@@ -73,10 +73,11 @@ Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reve
 
 No topo há uma aba para cada instrumento, cada uma com a sua pedaleira, o seu canal de entrada e o seu ganho. Ao trocar de aba, a pedaleira da outra fica guardada e volta como estava. O ritmo e o looper são os mesmos nas duas.
 
-A aba **Sax** funciona como um processador vocal de pedal, pensado para o sax captado por microfone. A pedaleira inicial é: **Pré de microfone** → Noise Gate → Compressor → **Harmonia** → **Dobrador** → Chorus → Delay → Reverb **Hall**. Harmonia, Dobrador e Chorus vêm desligados, prontos para ligar no footswitch.
+A aba **Sax** funciona como um processador vocal de pedal, pensado para o sax captado por microfone. A pedaleira inicial é: **Pré de microfone** → Noise Gate → Compressor → **Harmonia no tom** → **Dobrador** → Chorus → Delay → Reverb **Hall**. Harmonia, Dobrador e Chorus vêm desligados, prontos para ligar no footswitch.
 
 - **Pré de microfone**: corte de graves (tira ronco e barulho das chaves), corpo e presença.
-- **Harmonia**: até duas vozes extras em intervalos fixos (3ª, 4ª, 5ª, 6ª, oitava, acima ou abaixo), uma de cada lado do estéreo.
+- **Harmonia no tom**: escolha o tom e a escala (maior ou menor) da música; o efeito detecta a nota que você toca e escolhe o intervalo dentro da escala, como os pedais de harmonia vocal. Em Dó maior, a "3ª acima" de um Mi é Sol (3ª menor) e a de um Fá é Lá (3ª maior). Até duas vozes (3ª, 4ª, 5ª, 6ª ou oitava, acima ou abaixo), uma de cada lado do estéreo. A harmonia acompanha a troca de nota em cerca de 10 ms. Para sax, a opção **Tom escrito para** deixa escolher o tom como está na partitura (sax em Sib ou Mib). Funciona com uma nota por vez; notas fora da escala recebem harmonia paralela.
+- **Harmonia (intervalo fixo)**: o mesmo, mas com intervalos que não mudam (bom para oitavas e quintas paralelas).
 - **Dobrador**: duas cópias levemente atrasadas e desafinadas, que soam como dois saxofones tocando juntos.
 - **Rádio / Lo-fi**: distorções de caráter (rádio, telefone, megafone e lo-fi).
 - **Reverb** agora tem os tipos **Sala**, **Hall** e **Plate**, com pré-delay.

@@ -214,7 +214,7 @@ impl Preset {
                 b(BuiltinKind::MicPre, false, &[110.0, -2.0, 3.0, 0.0]),
                 b(BuiltinKind::Gate, false, &[-55.0, 150.0]),
                 b(BuiltinKind::Compressor, false, &[-22.0, 3.0, 8.0, 150.0, 4.0, 100.0]),
-                b(BuiltinKind::Harmony, true, &[7.0, 0.0, 55.0, 60.0]),
+                b(BuiltinKind::SmartHarmony, true, &[0.0, 0.0, 6.0, 0.0, 55.0, 60.0, 0.0]),
                 b(BuiltinKind::Doubler, true, &[]),
                 b(BuiltinKind::Chorus, true, &[0.6, 2.5, 35.0]),
                 b(BuiltinKind::Delay, false, &[320.0, 25.0, 18.0, 5000.0, 0.0]),
