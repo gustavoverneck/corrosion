@@ -21,8 +21,14 @@ pub struct Reading {
 }
 
 impl Reading {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn name(&self) -> &'static str {
         NAMES[self.note]
+    }
+    /// Nota escrita para um instrumento transpositor (ex.: +2 para sax tenor em Si♭).
+    pub fn transposed(&self, semis: i32) -> String {
+        let midi = (self.octave + 1) * 12 + self.note as i32 + semis;
+        format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
     }
 }
 

@@ -42,9 +42,43 @@ pub struct SlotSpec {
     pub valores: Vec<f32>,
 }
 
+/// Instrumento de cada aba. Cada um tem a sua própria pedaleira.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Instrument {
+    #[default]
+    Guitarra,
+    Sax,
+}
+
+impl Instrument {
+    pub const ALL: [Instrument; 2] = [Instrument::Guitarra, Instrument::Sax];
+    pub fn label(self) -> &'static str {
+        match self {
+            Instrument::Guitarra => "Guitarra",
+            Instrument::Sax => "Sax",
+        }
+    }
+    pub fn default_preset(self) -> Preset {
+        match self {
+            Instrument::Guitarra => Preset::default(),
+            Instrument::Sax => Preset::sax(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Preset {
     pub nome: String,
+    #[serde(default)]
+    pub instrumento: Instrument,
+    /// Entrada da placa onde o instrumento está ligado (o microfone do sax
+    /// costuma ficar numa entrada diferente da guitarra).
+    #[serde(default)]
+    pub canal_entrada: Option<usize>,
+    /// Transposição do afinador em semitons (sax em Si♭ = 2, em Mi♭ = 9).
+    #[serde(default)]
+    pub transposicao: i32,
     #[serde(default)]
     pub ganho_entrada_db: f32,
     #[serde(default)]
@@ -147,6 +181,9 @@ impl Default for Preset {
         let b = |e| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado: false, valores: vec![] };
         Self {
             ritmo: None,
+            instrumento: Instrument::Guitarra,
+            canal_entrada: None,
+            transposicao: 0,
             nome: "Inicial".into(),
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
@@ -162,6 +199,30 @@ impl Default for Preset {
 }
 
 impl Preset {
+    /// Pedaleira inicial do sax, no estilo de um processador vocal de pedal.
+    pub fn sax() -> Self {
+        let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
+        Self {
+            nome: "Sax".into(),
+            instrumento: Instrument::Sax,
+            canal_entrada: None,
+            transposicao: 0,
+            ganho_entrada_db: 0.0,
+            volume_saida_db: -6.0,
+            ritmo: None,
+            blocos: vec![
+                b(BuiltinKind::MicPre, false, &[110.0, -2.0, 3.0, 0.0]),
+                b(BuiltinKind::Gate, false, &[-55.0, 150.0]),
+                b(BuiltinKind::Compressor, false, &[-22.0, 3.0, 8.0, 150.0, 4.0, 100.0]),
+                b(BuiltinKind::Harmony, true, &[7.0, 0.0, 55.0, 60.0]),
+                b(BuiltinKind::Doubler, true, &[]),
+                b(BuiltinKind::Chorus, true, &[0.6, 2.5, 35.0]),
+                b(BuiltinKind::Delay, false, &[320.0, 25.0, 18.0, 5000.0, 0.0]),
+                b(BuiltinKind::Reverb, false, &[55.0, 40.0, 22.0, 100.0, 1.0, 15.0]),
+            ],
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let txt = std::fs::read_to_string(path).with_context(|| format!("lendo {}", path.display()))?;
         let mut p: Preset = serde_json::from_str(&txt).with_context(|| format!("preset inválido: {}", path.display()))?;

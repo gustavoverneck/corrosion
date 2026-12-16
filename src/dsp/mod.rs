@@ -6,6 +6,7 @@ pub mod convolver;
 pub mod effects;
 pub mod pitch;
 pub mod resample;
+pub mod vocal;
 
 /// Um bloco da cadeia de efeitos.
 ///

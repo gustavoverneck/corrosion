@@ -19,10 +19,19 @@ pub enum BuiltinKind {
     Reverb,
     Gain,
     Pitch,
+    MicPre,
+    Doubler,
+    Harmony,
+    Radio,
 }
 
 impl BuiltinKind {
-    pub const ALL: [BuiltinKind; 10] = [
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const ALL: [BuiltinKind; 14] = [
+        BuiltinKind::MicPre,
+        BuiltinKind::Harmony,
+        BuiltinKind::Doubler,
+        BuiltinKind::Radio,
         BuiltinKind::Pitch,
         BuiltinKind::Gate,
         BuiltinKind::Compressor,
@@ -47,6 +56,10 @@ impl BuiltinKind {
             BuiltinKind::Reverb => "Reverb",
             BuiltinKind::Gain => "Volume",
             BuiltinKind::Pitch => "Afinação (pitch)",
+            BuiltinKind::MicPre => "Pré de microfone",
+            BuiltinKind::Doubler => "Dobrador",
+            BuiltinKind::Harmony => "Harmonia",
+            BuiltinKind::Radio => "Rádio / Lo-fi",
         }
     }
 
@@ -62,6 +75,10 @@ impl BuiltinKind {
             BuiltinKind::Reverb => REVERB,
             BuiltinKind::Gain => GAIN,
             BuiltinKind::Pitch => PITCH,
+            BuiltinKind::MicPre => super::vocal::MICPRE,
+            BuiltinKind::Doubler => super::vocal::DOUBLER,
+            BuiltinKind::Harmony => super::vocal::HARMONY,
+            BuiltinKind::Radio => super::vocal::RADIO,
         }
     }
 
@@ -76,6 +93,10 @@ impl BuiltinKind {
             BuiltinKind::Delay => Box::new(Delay::new(sr, shared)),
             BuiltinKind::Reverb => Box::new(Reverb::new(sr, shared)),
             BuiltinKind::Pitch => Box::new(super::pitch::PitchShift::new(sr, shared)),
+            BuiltinKind::MicPre => Box::new(super::vocal::MicPre::new(sr, shared)),
+            BuiltinKind::Doubler => Box::new(super::vocal::Doubler::new(sr, shared)),
+            BuiltinKind::Harmony => Box::new(super::vocal::Harmony::new(sr, shared)),
+            BuiltinKind::Radio => Box::new(super::vocal::Radio::new(sr, shared)),
             BuiltinKind::Gain => Box::new(Gain { shared, g: Smoothed::new(1.0), g2: Smoothed::new(1.0) }),
         }
     }
@@ -131,6 +152,9 @@ const REVERB: &[ParamDef] = &[
     ParamDef::lin("Amortecimento", 0.0, 100.0, 50.0, "%"),
     ParamDef::lin("Mix", 0.0, 100.0, 20.0, "%"),
     ParamDef::lin("Largura", 0.0, 100.0, 100.0, "%"),
+    // Novos no fim: presets antigos continuam com os mesmos valores.
+    ParamDef::choice("Tipo", &["Sala", "Hall", "Plate"], 0),
+    ParamDef::lin("Pré-delay", 0.0, 100.0, 0.0, "ms"),
 ];
 const PITCH: &[ParamDef] = &[
     ParamDef::steps("Semitons", -12.0, 12.0, -1.0, "st"),
@@ -490,17 +514,17 @@ impl Processor for CabSim {
 
 // ---------------------------------------------------------------- Linha de atraso
 
-struct DelayLine {
+pub(crate) struct DelayLine {
     buf: Vec<f32>,
     pos: usize,
 }
 
 impl DelayLine {
-    fn new(len: usize) -> Self {
+    pub(crate) fn new(len: usize) -> Self {
         Self { buf: vec![0.0; len.max(4)], pos: 0 }
     }
     #[inline]
-    fn write(&mut self, x: f32) {
+    pub(crate) fn write(&mut self, x: f32) {
         self.pos += 1;
         if self.pos == self.buf.len() {
             self.pos = 0;
@@ -509,7 +533,7 @@ impl DelayLine {
     }
     /// Lê `d` amostras atrás (fracionário, interpolação linear). `d >= 1`.
     #[inline]
-    fn read(&self, d: f32) -> f32 {
+    pub(crate) fn read(&self, d: f32) -> f32 {
         let n = self.buf.len();
         let d = d.clamp(1.0, (n - 2) as f32);
         let di = d as usize;
@@ -518,7 +542,7 @@ impl DelayLine {
         let i1 = if i0 == 0 { n - 1 } else { i0 - 1 };
         self.buf[i0] + (self.buf[i1] - self.buf[i0]) * frac
     }
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.buf.fill(0.0);
     }
 }
@@ -664,6 +688,8 @@ struct Reverb {
     shared: Arc<SlotShared>,
     combs: [Vec<Comb>; 2],
     aps: [Vec<Allpass>; 2],
+    pre: DelayLine,
+    sr: f32,
 }
 
 impl Reverb {
@@ -675,21 +701,31 @@ impl Reverb {
         let mk = |n: usize| ((n as f32 * k) as usize).max(1);
         let combs = |sp: usize| COMBS.iter().map(|&n| Comb { buf: vec![0.0; mk(n + sp)], pos: 0, store: 0.0 }).collect();
         let aps = |sp: usize| APS.iter().map(|&n| Allpass { buf: vec![0.0; mk(n + sp)], pos: 0 }).collect();
-        Self { shared, combs: [combs(0), combs(SPREAD)], aps: [aps(0), aps(SPREAD)] }
+        Self { shared, combs: [combs(0), combs(SPREAD)], aps: [aps(0), aps(SPREAD)], pre: DelayLine::new((sr * 0.16) as usize), sr }
     }
 }
 
 impl Processor for Reverb {
     fn process(&mut self, l: &mut [f32], r: &mut [f32], stereo: &mut bool) {
         ensure_stereo(l, r, stereo);
-        let room = self.shared.p(0) * 0.01 * 0.28 + 0.7;
-        let damp = self.shared.p(1) * 0.01 * 0.4;
-        let wet = self.shared.p(2) * 0.01 * 1.5;
+        let size = self.shared.p(0) * 0.01;
+        let damp_p = self.shared.p(1) * 0.01;
+        let kind = self.shared.p(4).round() as u8;
+        // Sala: o Freeverb clássico. Hall: cauda longa e um pré-delay natural.
+        // Plate: denso e brilhante, como as placas de estúdio.
+        let (room, damp, extra_pre_ms, wet_k) = match kind {
+            1 => (0.82 + size * 0.15, damp_p * 0.32, 22.0, 1.5),
+            2 => (0.74 + size * 0.22, damp_p * 0.14, 6.0, 1.7),
+            _ => (0.7 + size * 0.28, damp_p * 0.4, 0.0, 1.5),
+        };
+        let pre = (self.shared.p(5) + extra_pre_ms) * 0.001 * self.sr;
+        let wet = self.shared.p(2) * 0.01 * wet_k;
         let width = self.shared.p(3) * 0.01;
         let wet1 = wet * (width * 0.5 + 0.5);
         let wet2 = wet * ((1.0 - width) * 0.5);
         for i in 0..l.len() {
-            let input = (l[i] + r[i]) * 0.015;
+            self.pre.write((l[i] + r[i]) * 0.015);
+            let input = if pre >= 1.0 { self.pre.read(pre) } else { (l[i] + r[i]) * 0.015 };
             let mut out = [0.0f32; 2];
             for c in 0..2 {
                 let mut acc = 0.0;
@@ -713,6 +749,7 @@ impl Processor for Reverb {
         for a in self.aps.iter_mut().flatten() {
             a.buf.fill(0.0);
         }
+        self.pre.clear();
     }
 }
 

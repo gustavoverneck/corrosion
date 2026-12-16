@@ -1,6 +1,6 @@
 //! Interface gráfica (egui). Nada aqui roda na thread de áudio.
 
-use crate::chain::{build_slot, Preset, SlotKind, SlotSpec, VstUi};
+use crate::chain::{build_slot, Instrument, Preset, SlotKind, SlotSpec, VstUi};
 use crate::dsp::effects::BuiltinKind;
 use crate::engine::{self, Cmd, DeviceConfig, DeviceList, Master, Running, Slot, Stats};
 use crate::params::{gain_to_db, ParamDef, ParamKind, SlotShared};
@@ -62,11 +62,17 @@ pub struct App {
     patterns: Vec<crate::rhythm::Pattern>,
     copy_from: usize,
     show_diag: bool,
+    instrument: Instrument,
+    /// Pedaleiras das outras abas, guardadas enquanto não estão à vista.
+    boards: std::collections::HashMap<Instrument, (Preset, Option<PathBuf>)>,
+    transpose: i32,
 }
 
 impl App {
     pub fn new(preset: Preset, preset_path: Option<PathBuf>) -> Self {
         let cfg = DeviceConfig::default();
+        let preset_instrument = preset.instrumento;
+        let preset_transpose = preset.transposicao;
         let master = Arc::new(Master::new(preset.ganho_entrada_db, preset.volume_saida_db));
         match &preset.ritmo {
             Some(r) => r.apply(&master.rhythm),
@@ -101,6 +107,9 @@ impl App {
             patterns: crate::rhythm::builtin_patterns(),
             copy_from: 1,
             show_diag: false,
+            instrument: preset_instrument,
+            boards: std::collections::HashMap::new(),
+            transpose: preset_transpose,
         };
         app.refresh_devices();
         app
@@ -206,7 +215,7 @@ impl App {
 
     fn add_slot(&mut self, spec: SlotSpec) {
         // O pitch shifter soa melhor com o sinal limpo: entra no começo da pedaleira.
-        let first = matches!(spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch });
+        let first = matches!(spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch | BuiltinKind::MicPre });
         let mut ui = UiSlot::idle(spec);
         let idx = if first { 0 } else { self.slots.len() };
         if let Some(sr) = self.running.as_ref().map(|r| r.sample_rate) {
@@ -303,6 +312,9 @@ impl App {
         }
         Preset {
             nome: self.preset.nome.clone(),
+            instrumento: self.instrument,
+            canal_entrada: Some(self.cfg.input_channel),
+            transposicao: self.transpose,
             ganho_entrada_db: self.master.in_gain_db.get(),
             volume_saida_db: self.master.out_gain_db.get(),
             blocos: self.slots.iter().map(|s| s.spec.clone()).collect(),
@@ -311,12 +323,42 @@ impl App {
     }
 
     fn load_preset(&mut self, p: Preset, path: Option<PathBuf>) {
+        self.load_preset_with(p, path, true);
+    }
+
+    /// Troca de aba: guarda a pedaleira atual e mostra a do outro instrumento.
+    /// O ritmo não muda (é compartilhado entre as abas).
+    fn switch_instrument(&mut self, to: Instrument) {
+        if to == self.instrument {
+            return;
+        }
+        let current = self.current_preset();
+        self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+        let (next, path) = self.boards.remove(&to).unwrap_or_else(|| (to.default_preset(), None));
+        self.instrument = to;
+        self.load_preset_with(next, path, false);
+        self.status = format!("Pedaleira de {}.", to.label().to_lowercase());
+    }
+
+    fn load_preset_with(&mut self, p: Preset, path: Option<PathBuf>, apply_rhythm: bool) {
         let was_running = self.running.is_some();
         self.stop();
+        if p.instrumento != self.instrument {
+            // Um preset de outro instrumento abre na aba dele.
+            let current = self.current_preset();
+            self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+            self.instrument = p.instrumento;
+        }
+        if let Some(ch) = p.canal_entrada {
+            self.cfg.input_channel = ch;
+        }
+        self.transpose = p.transposicao;
         self.master.in_gain_db.set(p.ganho_entrada_db);
         self.master.out_gain_db.set(p.volume_saida_db);
-        if let Some(r) = &p.ritmo {
-            r.apply(&self.master.rhythm);
+        if apply_rhythm {
+            if let Some(r) = &p.ritmo {
+                r.apply(&self.master.rhythm);
+            }
         }
         self.slots = p.blocos.iter().cloned().map(UiSlot::idle).collect();
         self.selected = None;
@@ -333,7 +375,29 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(64.0);
             ui.label(RichText::new("Corrosion").font(display(30.0)).color(INK));
-            ui.add_space(14.0);
+            ui.add_space(10.0);
+            // Abas de instrumento: cada uma com a sua pedaleira.
+            let mut switch_to = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for inst in Instrument::ALL {
+                    let sel = inst == self.instrument;
+                    let text = RichText::new(inst.label()).font(display(16.0)).color(if sel { INK } else { INK_MUTED });
+                    let b = egui::Button::new(text).fill(if sel { PLATE_HI } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(84.0, 30.0)).corner_radius(6);
+                    let r = ui.add(b).on_hover_text(format!("Pedaleira de {}", inst.label().to_lowercase()));
+                    if sel {
+                        let y = r.rect.bottom() + 2.0;
+                        ui.painter().line_segment([pos2(r.rect.left() + 10.0, y), pos2(r.rect.right() - 10.0, y)], Stroke::new(2.0_f32, PATINA));
+                    }
+                    if r.clicked() && !sel {
+                        switch_to = Some(inst);
+                    }
+                }
+            });
+            if let Some(to) = switch_to {
+                self.switch_instrument(to);
+            }
+            ui.add_space(10.0);
 
             let running = self.running.is_some();
             let (txt, fill, fg) = if running { ("Desligar", PLATE, INK) } else { ("Ligar", PATINA, BG) };
@@ -486,10 +550,11 @@ impl App {
         let p = ui.painter();
         p.rect_filled(rect, 10.0, PANEL);
         let reading = self.tuner.reading;
+        let transpose = self.transpose;
         let (note, col) = match reading {
             Some(r) => {
                 let c = if r.cents.abs() < 3.0 { PATINA } else if r.cents.abs() < 15.0 { BRASS } else { SIGNAL };
-                (format!("{}{}", r.name(), r.octave), c)
+                (r.transposed(transpose), c)
             }
             None => ("–".into(), INK_MUTED),
         };
@@ -521,6 +586,18 @@ impl App {
         } else {
             let msg = if self.running.is_some() { "Toque uma corda solta" } else { "Ligue o áudio para afinar" };
             p.text(pos2(rect.right() - 85.0, rect.center().y), Align2::CENTER_CENTER, msg, FontId::proportional(13.0), INK_MUTED);
+        }
+        if self.instrument == Instrument::Sax {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Afinador mostra a nota").small().color(INK_MUTED));
+                let opts: [(i32, &str); 3] = [(0, "de concerto (Dó)"), (2, "escrita para sax em Si♭ (soprano, tenor)"), (9, "escrita para sax em Mi♭ (alto, barítono)")];
+                let cur = opts.iter().find(|o| o.0 == self.transpose).map(|o| o.1).unwrap_or(opts[0].1);
+                egui::ComboBox::from_id_salt("transpose").width(300.0).selected_text(cur).show_ui(ui, |ui| {
+                    for (v, label) in opts {
+                        ui.selectable_value(&mut self.transpose, v, label);
+                    }
+                });
+            });
         }
         ui.add_space(10.0);
     }
@@ -595,6 +672,7 @@ impl App {
     }
 
     fn add_slot_button(&mut self, ui: &mut egui::Ui, add: &mut Option<SlotSpec>) -> Rect {
+        let instrument = self.instrument;
         let btn = egui::Button::new(RichText::new("+\nAdicionar").font(display(18.0)).color(INK_MUTED))
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.5_f32, PLATE_HI))
@@ -628,7 +706,12 @@ impl App {
             }
             ui.separator();
             ui.label(RichText::new("Efeitos do Corrosion").small().color(INK_MUTED));
-            for k in BuiltinKind::ALL {
+            use BuiltinKind::*;
+            let order: &[BuiltinKind] = match instrument {
+                Instrument::Sax => &[MicPre, Harmony, Doubler, Radio, Gate, Compressor, Eq, Chorus, Delay, Reverb, Pitch, Drive, Gain, CabSim],
+                Instrument::Guitarra => &[Pitch, Gate, Compressor, Drive, Eq, CabSim, Chorus, Delay, Reverb, Gain, Harmony, Doubler, Radio, MicPre],
+            };
+            for &k in order {
                 if ui.button(k.label()).clicked() {
                     *add = Some(SlotSpec { kind: SlotKind::Nativo { efeito: k }, desligado: false, valores: vec![] });
                     ui.close();
@@ -642,7 +725,7 @@ impl App {
         let Some(i) = self.selected.filter(|&i| i < self.slots.len()) else {
             ui.add_space(18.0);
             let msg = if self.slots.is_empty() {
-                "A pedaleira está vazia: o som sai limpo. Use Adicionar para colocar um amp NAM, uma caixa ou um efeito."
+                "A pedaleira está vazia: o som sai limpo. Use Adicionar para colocar efeitos."
             } else {
                 "Clique num pedal para ver todos os controles dele."
             };
@@ -1242,6 +1325,9 @@ fn category(kind: &SlotKind) -> (Color32, &'static str) {
             BuiltinKind::Drive => (BRASS, "Pedal de ganho"),
             BuiltinKind::Eq | BuiltinKind::Gain => (STEEL, "Tom e volume"),
             BuiltinKind::Pitch => (COPPER, "Muda a afinação"),
+            BuiltinKind::MicPre => (STEEL, "Microfone"),
+            BuiltinKind::Doubler | BuiltinKind::Harmony => (PATINA, "Vozes"),
+            BuiltinKind::Radio => (BRASS, "Distorção de caráter"),
             BuiltinKind::CabSim => (COPPER, "Caixa por filtros"),
             BuiltinKind::Chorus => (PATINA, "Modulação"),
             BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA, "Ambiência"),
@@ -1369,6 +1455,23 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool) -> (Rect, 
             });
         }
         
+    }
+    // Escolhas (modo, tipo, intervalos) em texto, logo acima do footswitch.
+    let choices: Vec<String> = defs
+        .iter()
+        .enumerate()
+        .filter_map(|(k, d)| match d.kind {
+            ParamKind::Choice(opts) => {
+                let i = (s.shared.p(k).round() as usize).min(opts.len() - 1);
+                Some(format!("{}: {}", d.name, opts[i]))
+            }
+            _ => None,
+        })
+        .take(2)
+        .collect();
+    for (n, line) in choices.iter().enumerate() {
+        let y = rect.bottom() - 70.0 - (choices.len() - 1 - n) as f32 * 15.0;
+        p.text(pos2(rect.center().x, y), Align2::CENTER_CENTER, line, FontId::proportional(12.0), if on { INK_MUTED } else { dim(INK_MUTED, 0.5) });
     }
     child.with_layout(Layout::bottom_up(Align::Center), |ui| {
         if widgets::footswitch(ui, on, accent).clicked() {

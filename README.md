@@ -69,6 +69,21 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 
 Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
 
+### Abas de instrumento: Guitarra e Sax
+
+No topo há uma aba para cada instrumento, cada uma com a sua pedaleira, o seu canal de entrada e o seu ganho. Ao trocar de aba, a pedaleira da outra fica guardada e volta como estava. O ritmo e o looper são os mesmos nas duas.
+
+A aba **Sax** funciona como um processador vocal de pedal, pensado para o sax captado por microfone. A pedaleira inicial é: **Pré de microfone** → Noise Gate → Compressor → **Harmonia** → **Dobrador** → Chorus → Delay → Reverb **Hall**. Harmonia, Dobrador e Chorus vêm desligados, prontos para ligar no footswitch.
+
+- **Pré de microfone**: corte de graves (tira ronco e barulho das chaves), corpo e presença.
+- **Harmonia**: até duas vozes extras em intervalos fixos (3ª, 4ª, 5ª, 6ª, oitava, acima ou abaixo), uma de cada lado do estéreo.
+- **Dobrador**: duas cópias levemente atrasadas e desafinadas, que soam como dois saxofones tocando juntos.
+- **Rádio / Lo-fi**: distorções de caráter (rádio, telefone, megafone e lo-fi).
+- **Reverb** agora tem os tipos **Sala**, **Hall** e **Plate**, com pré-delay.
+- O afinador do sax mostra a nota de concerto ou a escrita para sax em Si♭ (soprano, tenor) ou Mi♭ (alto, barítono).
+
+Esses efeitos também aparecem na aba Guitarra (e os da guitarra, como Drive, na aba Sax).
+
 ### Mudar a afinação sem mexer na guitarra
 
 Adicione **Afinação (pitch)**: ele entra sozinho no começo da pedaleira, antes do amp, que é onde soa melhor. O knob **Semitons** muda de meio em meio tom (−1 = Eb, −2 = D, −4 = C…) e o painel do pedal mostra as notas de cada corda. **Ajuste fino** corrige em cents (útil para tocar junto com gravações fora do 440 Hz). Com **Mix** abaixo de 100% dá para misturar o som original, por exemplo para dobrar uma oitava.
