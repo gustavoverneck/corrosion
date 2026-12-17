@@ -6,6 +6,19 @@ use std::sync::OnceLock;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 
+/// Faixas da janela cobertas pelo sistema (barra de tarefas, entalhe), em
+/// pixels: esquerda, cima, direita, baixo.
+pub(crate) fn insets() -> [f32; 4] {
+    let Some(app) = APP.get() else { return [0.0; 4] };
+    let Some(win) = app.native_window() else { return [0.0; 4] };
+    let r = app.content_rect();
+    let (w, h) = (win.width(), win.height());
+    if r.right <= r.left || r.bottom <= r.top || w <= 0 || h <= 0 {
+        return [0.0; 4];
+    }
+    [r.left.max(0) as f32, r.top.max(0) as f32, (w - r.right).max(0) as f32, (h - r.bottom).max(0) as f32]
+}
+
 /// Mostra ou esconde o teclado da tela (pedido explícito: no NativeActivity o
 /// pedido implícito do egui às vezes é ignorado).
 pub(crate) fn soft_keyboard(show: bool) {

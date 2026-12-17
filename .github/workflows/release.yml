@@ -138,12 +138,16 @@ jobs:
           path: dist/corrosion-android.apk
 
   android-smoke:
-    name: Android (emulador)
+    name: Android (emulador ${{ matrix.profile }})
     needs: android
     # Só nos ramos de teste: confere se o app abre e o áudio liga num Android de verdade.
     if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [pixel_tablet, pixel_7]
     steps:
       - uses: actions/checkout@v4
 
@@ -165,7 +169,7 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_tablet
+          profile: ${{ matrix.profile }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back none
           script: bash android/smoke.sh

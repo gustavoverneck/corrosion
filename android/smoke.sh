@@ -28,5 +28,9 @@ adb shell input tap $((w * 5 / 100)) $((h * 10 / 100))
 sleep 8
 shot ligado
 if adb shell pidof $pkg >/dev/null; then echo "APP RODANDO"; else echo "APP FECHOU"; fi
+# Abre as Configurações (canto superior direito) e a página de áudio.
+adb shell input tap $((w * 94 / 100)) $((h * 4 / 100))
+sleep 4
+shot config
 echo "=====LOGCAT====="
 adb logcat -d | grep -iE "corrosion|aaudio|AudioStream|AudioFlinger|egui|winit|FATAL|panic|DEBUG  :|EGL|GLES|Surface" | grep -v "Access denied finding" | tail -250

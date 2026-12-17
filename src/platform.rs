@@ -76,6 +76,19 @@ pub fn reveal(p: &Path) {
     }
 }
 
+/// Margens a deixar livres porque o sistema desenha por cima (Android), em
+/// pixels físicos: esquerda, cima, direita, baixo.
+pub fn insets_px() -> [f32; 4] {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::insets()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        [0.0; 4]
+    }
+}
+
 /// Teclado da tela: chamado a cada quadro com "algum campo de texto quer
 /// digitação?"; só age quando muda.
 pub fn soft_keyboard(wanted: bool) {

@@ -1242,6 +1242,22 @@ impl eframe::App for App {
         self.poll_updates();
         self.persist_settings(&ctx);
         self.shortcuts(&ctx);
+        // Android: não desenhar embaixo da barra de tarefas/navegação.
+        let ppp = ctx.pixels_per_point();
+        let [il, it, ir, ib] = crate::platform::insets_px().map(|v| v / ppp);
+        let blank = egui::Frame::new().fill(BG);
+        if it > 0.5 {
+            egui::Panel::top("inset_top").exact_size(it).frame(blank).show_separator_line(false).show_inside(ui, |_| {});
+        }
+        if ib > 0.5 {
+            egui::Panel::bottom("inset_bottom").exact_size(ib).frame(blank).show_separator_line(false).show_inside(ui, |_| {});
+        }
+        if il > 0.5 {
+            egui::Panel::left("inset_left").exact_size(il).frame(blank).show_separator_line(false).resizable(false).show_inside(ui, |_| {});
+        }
+        if ir > 0.5 {
+            egui::Panel::right("inset_right").exact_size(ir).frame(blank).show_separator_line(false).resizable(false).show_inside(ui, |_| {});
+        }
         egui::Panel::top("header")
             .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 18, right: 18, top: 8, bottom: 6 }))
             .show_inside(ui, |ui| self.ui_header(ui));
