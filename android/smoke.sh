@@ -11,12 +11,14 @@ adb logcat -c
 adb shell am start -W -n $pkg/android.app.NativeActivity
 shot() {
     adb exec-out screencap -p > "out/$1.png"
-    convert "out/$1.png" -resize '1400x1400>' -quality 72 "out/$1.jpg"
+    ls -la "out/$1.png"
+    ffmpeg -loglevel error -y -i "out/$1.png" -vf "scale='min(1400,iw)':-2" -q:v 6 "out/$1.jpg"
     echo "=====TELA $1 INICIO====="
     base64 -w 900 "out/$1.jpg"
     echo "=====TELA $1 FIM====="
 }
 sleep 25
+adb logcat -d -s Corrosion:V | tail -20
 shot abriu
 if adb shell pidof $pkg >/dev/null; then echo "APP RODANDO"; else echo "APP FECHOU"; fi
 # Toca em "Ligar" (canto superior esquerdo) e espera o áudio subir.

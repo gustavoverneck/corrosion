@@ -29,11 +29,15 @@ fn android_main(app: AndroidApp) {
     let _ = APP.set(app.clone());
     // Tela acesa enquanto o app está aberto: ninguém quer o celular apagando no meio da música.
     app.set_window_flags(WindowManagerFlags::KEEP_SCREEN_ON, WindowManagerFlags::empty());
+    crate::platform::log("pastas e tela prontas");
     std::thread::spawn(crate::drums::preload);
     // Microfone (e arquivos no Android antigo): o sistema mostra o pedido.
-    if !crate::platform::has_mic_permission() {
+    let mic = crate::platform::has_mic_permission();
+    crate::platform::log(&format!("microfone liberado: {mic}"));
+    if !mic {
         crate::platform::request_permissions();
     }
+    crate::platform::log("abrindo a janela");
     let opts = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     let r = eframe::run_native(
         "Corrosion",
