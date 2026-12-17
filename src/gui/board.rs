@@ -1,6 +1,7 @@
 //! Pedaleira (pedais ligados por cabos) e editor do pedal selecionado.
 
 use super::{App, UiSlot};
+use crate::files::{Purpose, Request};
 use crate::chain::{Instrument, SlotKind, SlotSpec};
 use crate::dsp::effects::BuiltinKind;
 use crate::i18n::{tr, trf};
@@ -134,6 +135,7 @@ impl App {
             .corner_radius(10)
             .min_size(vec2(118.0, PEDAL_H));
         let folders = self.settings.folders.clone();
+        let mut req: Option<Request> = None;
         let resp = egui::containers::menu::MenuButton::from_button(btn).ui(ui, |ui| {
             ui.set_min_width(240.0);
             widgets::caption(ui, &trf("Sugeridos para {}", &[&tr(instrument.label()).to_lowercase()]));
@@ -155,37 +157,21 @@ impl App {
             ui.separator();
             widgets::caption(ui, "De arquivo");
             if ui.button(tr("Amplificador NAM (.nam)…")).clicked() {
-                let mut d = rfd::FileDialog::new().add_filter("Neural Amp Modeler", &["nam"]);
-                if let Some(dir) = folders.nam.as_ref().filter(|d| d.exists()) {
-                    d = d.set_directory(dir);
-                }
-                if let Some(p) = d.pick_file() {
-                    *add = Some(SlotSpec { kind: SlotKind::Nam { arquivo: p }, desligado: false, valores: vec![] });
-                }
+                req = Some(Request::open(Purpose::AddNam, "Neural Amp Modeler", &["nam"], folders.nam.clone()));
                 ui.close();
             }
             if ui.button(tr("Caixa por IR (.wav)…")).clicked() {
-                let mut d = rfd::FileDialog::new().add_filter(tr("Resposta ao impulso"), &["wav"]);
-                if let Some(dir) = folders.ir.as_ref().filter(|d| d.exists()) {
-                    d = d.set_directory(dir);
-                }
-                if let Some(p) = d.pick_file() {
-                    *add = Some(SlotSpec { kind: SlotKind::Ir { arquivo: p }, desligado: false, valores: vec![] });
-                }
+                req = Some(Request::open(Purpose::AddIr, tr("Resposta ao impulso"), &["wav"], folders.ir.clone()));
                 ui.close();
             }
-            if ui.button(tr("Plugin VST3…")).clicked() {
-                let mut dlg = rfd::FileDialog::new().add_filter("VST3", &["vst3"]);
-                if let Some(dir) = folders.vst3.as_ref().filter(|d| d.exists()) {
-                    dlg = dlg.set_directory(dir);
-                }
-                let picked = if cfg!(target_os = "macos") { dlg.pick_file() } else { dlg.clone().pick_file().or_else(|| dlg.pick_folder()) };
-                if let Some(p) = picked {
-                    *add = Some(SlotSpec { kind: SlotKind::Vst3 { arquivo: p, parametros: vec![] }, desligado: false, valores: vec![] });
-                }
+            if !crate::platform::ANDROID && ui.button(tr("Plugin VST3…")).clicked() {
+                req = Some(Request::open(Purpose::AddVst, "VST3", &["vst3"], folders.vst3.clone()));
                 ui.close();
             }
         });
+        if req.is_some() {
+            self.file_req = req;
+        }
         resp.0.rect
     }
 

@@ -22,11 +22,9 @@ pub struct Folders {
 
 impl Default for Folders {
     fn default() -> Self {
-        let docs = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
-        let music = dirs::audio_dir().unwrap_or_else(|| docs.clone());
         Self {
-            presets: docs.join("Corrosion").join("Presets"),
-            recordings: music.join("Corrosion"),
+            presets: crate::platform::default_presets_dir(),
+            recordings: crate::platform::default_recordings_dir(),
             nam: None,
             ir: None,
             vst3: default_vst3_dir(),
@@ -35,6 +33,9 @@ impl Default for Folders {
 }
 
 pub fn default_vst3_dir() -> Option<PathBuf> {
+    if crate::platform::ANDROID {
+        return None;
+    }
     let p = if cfg!(windows) {
         PathBuf::from(r"C:\Program Files\Common Files\VST3")
     } else if cfg!(target_os = "macos") {
@@ -98,7 +99,7 @@ impl Default for Settings {
 }
 
 fn config_dir() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("Corrosion"))
+    crate::platform::config_dir()
 }
 
 pub fn settings_path() -> Option<PathBuf> {

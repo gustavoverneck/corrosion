@@ -8,13 +8,19 @@
 //!   novo (no Windows, o arquivo em uso é renomeado e o novo toma o lugar).
 //! - A versão nova só passa a valer quando o app reinicia, o que também é perguntado.
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Result};
+#[cfg(not(target_os = "android"))]
+use anyhow::{bail, Context};
 use serde::Deserialize;
+#[cfg(not(target_os = "android"))]
 use sha2::{Digest, Sha256};
+#[cfg(not(target_os = "android"))]
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_os = "android"))]
 use std::time::Duration;
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const API: &str = "https://api.github.com/repos/gustavoverneck/corrosion/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/gustavoverneck/corrosion/releases/latest";
 
@@ -50,6 +56,7 @@ pub enum State {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 struct GhRelease {
     tag_name: String,
     #[serde(default)]
@@ -64,6 +71,7 @@ struct GhRelease {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 struct GhAsset {
     name: String,
     browser_download_url: String,
@@ -92,6 +100,19 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     parse_version(candidate) > parse_version(current)
 }
 
+// No Android a atualização automática vem numa próxima etapa (baixar o APK e
+// abrir o instalador do sistema); por enquanto, só a página de releases.
+#[cfg(target_os = "android")]
+pub fn check() -> Result<Option<Release>> {
+    Err(anyhow!("no Android, baixe as versões novas pela página de releases"))
+}
+
+#[cfg(target_os = "android")]
+pub fn install(_asset: &Asset, _progress: impl FnMut(u64, u64)) -> Result<()> {
+    Err(anyhow!("no Android, baixe as versões novas pela página de releases"))
+}
+
+#[cfg(not(target_os = "android"))]
 fn agent(timeout: u64) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
@@ -104,6 +125,7 @@ fn agent(timeout: u64) -> ureq::Agent {
 }
 
 /// Consulta a última release. Devolve None se já estamos na mais nova.
+#[cfg(not(target_os = "android"))]
 pub fn check() -> Result<Option<Release>> {
     let mut resp = agent(15).get(API).header("Accept", "application/vnd.github+json").call().context("consultando o GitHub")?;
     let gh: GhRelease = resp.body_mut().with_config().limit(2_000_000).read_json().context("lendo a resposta do GitHub")?;
@@ -120,6 +142,7 @@ pub fn check() -> Result<Option<Release>> {
 }
 
 /// Baixa, confere e instala. `progress(feito, total)` é chamado durante o download.
+#[cfg(not(target_os = "android"))]
 pub fn install(asset: &Asset, mut progress: impl FnMut(u64, u64)) -> Result<()> {
     if !asset.url.starts_with("https://github.com/") {
         bail!("endereço de download inesperado: {}", asset.url);

@@ -1,11 +1,12 @@
 name: Release
 
-# Compila os .exe para Windows e publica a release "v<versão do Cargo.toml>".
+# Compila os .exe para Windows e o APK para Android e publica a release
+# "v<versão do Cargo.toml>".
 # Para lançar uma versão nova: suba o `version` no Cargo.toml e envie para a main.
 on:
   push:
     branches: ["**"]
-    paths: ["src/**", "Cargo.toml", "Cargo.lock", ".github/workflows/**"]
+    paths: ["src/**", "android/**", "Cargo.toml", "Cargo.lock", ".github/workflows/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -74,10 +75,72 @@ jobs:
           name: corrosion-windows-${{ matrix.variant }}
           path: dist/*.exe
 
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    env:
+      # Páginas de 16 KB (exigência dos Androids novos).
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: NDK
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+
+      - name: Compilar a biblioteca
+        run: cargo ndk -t arm64-v8a -P 26 rustc --lib --release --crate-type cdylib
+
+      # A chave oficial fica nos segredos do repositório. Sem ela (ou fora da
+      # main) o APK sai com uma chave de teste e não vai para a release.
+      - name: Chave de assinatura
+        id: key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/corrosion.jks"
+            echo "KEYSTORE=$RUNNER_TEMP/corrosion.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "oficial=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Segredos ANDROID_KEYSTORE_B64/ANDROID_KEYSTORE_PASSWORD ausentes: APK de teste, fora da release."
+            echo "oficial=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Empacotar APK
+        run: OUT=dist/corrosion-android.apk android/build-apk.sh
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.oficial == 'true'
+        with:
+          name: corrosion-android
+          path: dist/corrosion-android.apk
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.oficial != 'true'
+        with:
+          name: teste-android
+          path: dist/corrosion-android.apk
+
   release:
     name: Publicar release
-    needs: windows
-    # Só a main publica release. Publica mesmo se só a versão ASIO falhar (a WASAPI basta).
+    needs: [windows, android]
+    # Só a main publica release. Publica mesmo se só a versão ASIO ou a Android falhar (a WASAPI basta).
     if: always() && !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     steps:
@@ -90,7 +153,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: corrosion-windows-*
+          pattern: corrosion-*
           merge-multiple: true
 
       - name: Notas da versão
@@ -102,10 +165,12 @@ jobs:
           **Qual baixar?**
           - `corrosion-windows-wasapi.exe`: a recomendada; latência baixa sem ASIO.
           - `corrosion-windows-asio.exe`: igual, com suporte a drivers ASIO.
+          - `corrosion-android.apk`: para celular e tablet Android 8 ou mais novo (64 bits). Abra o arquivo no aparelho e permita instalar de fontes desconhecidas.
 
           Quem já usa o Corrosion recebe o aviso dentro do app. Não precisa instalar: é só executar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado; clique em "Mais informações" → "Executar assim mesmo".
           TXT
           sed -i 's/^          //' notas.md
+          ls dist/*.apk >/dev/null 2>&1 || sed -i '/corrosion-android.apk/d' notas.md
           cat notas.md
 
       - name: Conferir arquivos
@@ -118,6 +183,8 @@ jobs:
           tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: Corrosion ${{ steps.v.outputs.tag }}
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/*.apk
           fail_on_unmatched_files: false
           body_path: notas.md

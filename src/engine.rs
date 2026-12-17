@@ -394,8 +394,9 @@ impl Default for DeviceConfig {
             input_channel: 0,
             extra_channels: Vec::new(),
             sample_rate: 48000,
-            buffer: 128,
-            safety: 32,
+            // Android: o AAudio escolhe o bloco ideal do aparelho (o "burst").
+            buffer: if cfg!(target_os = "android") { 0 } else { 128 },
+            safety: if cfg!(target_os = "android") { 64 } else { 32 },
         }
     }
 }
@@ -440,7 +441,23 @@ pub fn list_devices(host: &str) -> Result<DeviceList> {
             (d.to_string(), ch)
         })
         .collect();
-    let outputs = host.output_devices()?.map(|d| d.to_string()).collect();
+    let mut inputs: Vec<(String, u16)> = inputs;
+    let mut outputs: Vec<String> = host.output_devices()?.map(|d| d.to_string()).collect();
+    // O padrão do sistema nem sempre aparece na lista (no Android, nunca): põe
+    // em primeiro lugar, para dar para voltar a "deixar o sistema escolher".
+    if let Some(d) = host.default_input_device() {
+        let n = d.to_string();
+        if !inputs.iter().any(|(x, _)| *x == n) {
+            let ch = d.default_input_config().map(|c| c.channels()).unwrap_or(1);
+            inputs.insert(0, (n, ch));
+        }
+    }
+    if let Some(d) = host.default_output_device() {
+        let n = d.to_string();
+        if !outputs.contains(&n) {
+            outputs.insert(0, n);
+        }
+    }
     Ok(DeviceList { inputs, outputs })
 }
 

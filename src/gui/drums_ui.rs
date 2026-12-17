@@ -285,6 +285,7 @@ impl App {
         let mut changed = false;
         let mut resync = false;
         let ir_dir = self.settings.folders.ir.clone();
+        let mut file_req = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr_drum(PIECES[i].name)).font(display(22.0)));
             ui.add_space(10.0);
@@ -309,13 +310,7 @@ impl App {
                 }
                 ui.separator();
                 if ui.selectable_label(matches!(spec.fonte, PieceSource::Arquivo { .. }), tr("Arquivo próprio (.wav)…")).clicked() {
-                    let mut d = rfd::FileDialog::new().add_filter(tr("Amostra"), &["wav"]);
-                    if let Some(dir) = ir_dir.as_ref().filter(|d| d.exists()) {
-                        d = d.set_directory(dir);
-                    }
-                    if let Some(p) = d.pick_file() {
-                        new_src = Some(PieceSource::Arquivo { arquivo: p });
-                    }
+                    file_req = Some(crate::files::Request::open(crate::files::Purpose::DrumSample(i), tr("Amostra"), &["wav"], ir_dir.clone()));
                 }
                 if ui.selectable_label(matches!(spec.fonte, PieceSource::Nenhum), tr("Sem som")).clicked() {
                     new_src = Some(PieceSource::Nenhum);
@@ -406,7 +401,18 @@ impl App {
         if changed {
             self.master.drums.apply_pieces(&self.drum);
         }
+        if file_req.is_some() {
+            self.file_req = file_req;
+        }
         if resync {
+            self.sync_drums();
+        }
+    }
+
+    /// Amostra .wav própria escolhida para uma peça.
+    pub(crate) fn set_piece_file(&mut self, i: usize, p: std::path::PathBuf) {
+        if let Some(spec) = self.drum.pecas.get_mut(i) {
+            spec.fonte = PieceSource::Arquivo { arquivo: p };
             self.sync_drums();
         }
     }

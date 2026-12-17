@@ -829,6 +829,7 @@ dependencies = [
 name = "corrosion"
 version = "0.10.0"
 dependencies = [
+ "android-activity",
  "anyhow",
  "chrono",
  "claxon",
@@ -837,9 +838,11 @@ dependencies = [
  "eframe",
  "flacenc",
  "hound",
+ "jni",
  "midir",
  "mp3lame-encoder",
  "nam-rs",
+ "ndk-context",
  "realfft",
  "rfd",
  "rtrb 0.4.1",

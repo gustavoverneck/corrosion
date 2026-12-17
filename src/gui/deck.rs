@@ -248,7 +248,11 @@ impl App {
                 let folder = self.settings.folders.recordings.clone();
                 if widgets::icon_button(ui, Icon::Folder, "", None, INK).on_hover_text(trf("Abrir a pasta das gravações\n{}", &[&folder.display()])).clicked() {
                     let _ = std::fs::create_dir_all(&folder);
-                    super::reveal(&folder);
+                    if crate::platform::can_reveal() {
+                        super::reveal(&folder);
+                    } else {
+                        self.notify(trf("As gravações ficam em {}", &[&folder.display()]), None);
+                    }
                 }
             });
         });
@@ -277,10 +281,10 @@ impl App {
                 ui.set_min_width(280.0);
                 let s = &mut self.settings.recording;
                 widgets::caption(ui, "Formato");
-                let mut fi = Format::ALL.iter().position(|f| *f == s.format).unwrap_or(0);
-                let labels: Vec<&str> = Format::ALL.iter().map(|f| f.label()).collect();
+                let mut fi = Format::available().iter().position(|f| *f == s.format).unwrap_or(0);
+                let labels: Vec<&str> = Format::available().iter().map(|f| f.label()).collect();
                 if widgets::segmented(ui, &labels, &mut fi, PATINA) {
-                    s.format = Format::ALL[fi];
+                    s.format = Format::available()[fi];
                 }
                 quality_picker(ui, s);
                 ui.separator();

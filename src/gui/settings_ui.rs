@@ -1,6 +1,7 @@
 //! Janela de configurações (tudo do app num lugar só) e diagnóstico de áudio.
 
 use super::{deck::quality_picker, reveal, short, App, Page};
+use crate::files::{FolderTarget, Request};
 use crate::chain::Instrument;
 use crate::i18n::{tr, trf, Lang};
 use crate::recorder::Format;
@@ -296,10 +297,10 @@ impl App {
             let s = &mut self.settings.recording;
             section(ui, "Arquivo");
             row(ui, "Formato", "", |ui| {
-                let mut fi = Format::ALL.iter().position(|f| *f == s.format).unwrap_or(0);
-                let labels: Vec<&str> = Format::ALL.iter().map(|f| f.label()).collect();
+                let mut fi = Format::available().iter().position(|f| *f == s.format).unwrap_or(0);
+                let labels: Vec<&str> = Format::available().iter().map(|f| f.label()).collect();
                 if widgets::segmented(ui, &labels, &mut fi, PATINA) {
-                    s.format = Format::ALL[fi];
+                    s.format = Format::available()[fi];
                 }
             });
             ui.horizontal(|ui| {
@@ -327,32 +328,37 @@ impl App {
             ui.checkbox(&mut s.start_rhythm, tr("Começar o ritmo junto"));
         });
         section(ui, "Pasta");
-        folder_row(ui, &mut self.settings.folders.recordings, &Folders::default().recordings);
+        folder_row(ui, &mut self.settings.folders.recordings, &Folders::default().recordings, FolderTarget::Recordings, &mut self.file_req);
         let _ = folder;
     }
 
     fn page_folders(&mut self, ui: &mut egui::Ui) {
         let def = Folders::default();
         let f = &mut self.settings.folders;
+        let req = &mut self.file_req;
         section(ui, "Seus arquivos");
         ui.label(tr("Presets"));
-        folder_row(ui, &mut f.presets, &def.presets);
+        folder_row(ui, &mut f.presets, &def.presets, FolderTarget::Presets, req);
         ui.add_space(6.0);
         ui.label(tr("Gravações"));
-        folder_row(ui, &mut f.recordings, &def.recordings);
+        folder_row(ui, &mut f.recordings, &def.recordings, FolderTarget::Recordings, req);
         section(ui, "Onde procurar ao adicionar");
         ui.label(RichText::new(tr("A janela de escolher arquivo abre direto nestas pastas.")).small().color(INK_MUTED));
         ui.add_space(4.0);
-        for (label, slot) in [("Amplificadores NAM", &mut f.nam), ("Respostas ao impulso (IR)", &mut f.ir), ("Plugins VST3", &mut f.vst3)] {
+        let mut rows = vec![("Amplificadores NAM", &mut f.nam, FolderTarget::Nam), ("Respostas ao impulso (IR)", &mut f.ir, FolderTarget::Ir)];
+        if !crate::platform::ANDROID {
+            rows.push(("Plugins VST3", &mut f.vst3, FolderTarget::Vst3));
+        }
+        for (label, slot, target) in rows {
             ui.label(tr(label));
-            optional_folder_row(ui, slot);
+            optional_folder_row(ui, slot, target, req);
             ui.add_space(6.0);
         }
         section(ui, "Configurações");
         if let Some(p) = crate::settings::settings_path() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(short(&p.display().to_string(), 70)).small().color(INK_MUTED));
-                if ui.small_button(tr("Abrir")).clicked() {
+                if crate::platform::can_reveal() && ui.small_button(tr("Abrir")).clicked() {
                     if let Some(d) = p.parent() {
                         let _ = std::fs::create_dir_all(d);
                         reveal(d);
@@ -425,20 +431,14 @@ impl App {
     }
 }
 
-fn folder_row(ui: &mut egui::Ui, path: &mut PathBuf, default: &PathBuf) {
-    ui.horizontal(|ui| {
+fn folder_row(ui: &mut egui::Ui, path: &mut PathBuf, default: &PathBuf, target: FolderTarget, req: &mut Option<Request>) {
+    ui.horizontal_wrapped(|ui| {
         ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(short(&path.display().to_string(), 56)).color(INK)).truncate())
             .on_hover_text(path.display().to_string());
         if ui.button(tr("Escolher…")).clicked() {
-            let mut d = rfd::FileDialog::new();
-            if path.exists() {
-                d = d.set_directory(&*path);
-            }
-            if let Some(p) = d.pick_folder() {
-                *path = p;
-            }
+            *req = Some(Request::folder(target, Some(path.clone())));
         }
-        if ui.button(tr("Abrir")).clicked() {
+        if crate::platform::can_reveal() && ui.button(tr("Abrir")).clicked() {
             let _ = std::fs::create_dir_all(&*path);
             reveal(path);
         }
@@ -448,17 +448,15 @@ fn folder_row(ui: &mut egui::Ui, path: &mut PathBuf, default: &PathBuf) {
     });
 }
 
-fn optional_folder_row(ui: &mut egui::Ui, path: &mut Option<PathBuf>) {
-    ui.horizontal(|ui| {
+fn optional_folder_row(ui: &mut egui::Ui, path: &mut Option<PathBuf>, target: FolderTarget, req: &mut Option<Request>) {
+    ui.horizontal_wrapped(|ui| {
         let txt = match path {
             Some(p) => short(&p.display().to_string(), 56),
             None => tr("Deixar o sistema escolher").to_string(),
         };
         ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(txt).color(if path.is_some() { INK } else { INK_MUTED })).truncate());
         if ui.button(tr("Escolher…")).clicked() {
-            if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                *path = Some(p);
-            }
+            *req = Some(Request::folder(target, path.clone()));
         }
         if path.is_some() && ui.button(tr("Limpar")).clicked() {
             *path = None;

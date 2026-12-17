@@ -12,30 +12,10 @@
 // No Windows, a versão final abre só a janela do app, sem o terminal junto.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod chain;
-mod drumkit;
-mod drums;
-mod drums_data;
-mod dsp;
-mod engine;
-mod gui;
-mod i18n;
-mod i18n_en;
-mod midi;
-mod params;
-mod recorder;
-mod rhythm;
-mod settings;
-mod theme;
-mod tuner;
-mod updater;
-#[cfg(windows)]
-mod wasapi_ll;
-mod widgets;
-
 use anyhow::{bail, Result};
-use chain::{build_slot, read_wav, Preset};
-use engine::{Master, Slot};
+use corrosion::chain::{build_slot, read_wav, Preset};
+use corrosion::engine::{self, Master, Slot};
+use corrosion::params;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -68,23 +48,9 @@ fn main() -> Result<()> {
                 }
                 None => None,
             };
-            run_gui(cli)
+            corrosion::run_desktop(cli)
         }
     }
-}
-
-fn run_gui(cli: Option<(Preset, PathBuf)>) -> Result<()> {
-    // Decodifica as amostras de bateria enquanto a janela abre.
-    std::thread::spawn(drums::preload);
-    let opts = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([1200.0, 720.0]).with_title("Corrosion"),
-        ..Default::default()
-    };
-    eframe::run_native("Corrosion", opts, Box::new(move |cc| {
-        theme::install(&cc.egui_ctx);
-        Ok(Box::new(gui::App::new(cli)))
-    }))
-        .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 fn list() -> Result<()> {

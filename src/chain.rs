@@ -15,8 +15,12 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(not(target_os = "android"))]
 use vst3_host::audio::AudioBuffers;
-use vst3_host::realtime::{RealtimePluginRunner, RtControl};
+#[cfg(not(target_os = "android"))]
+pub use vst3_host::realtime::RtControl;
+#[cfg(not(target_os = "android"))]
+use vst3_host::realtime::RealtimePluginRunner;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
@@ -570,6 +574,35 @@ impl Processor for IrCab {
 
 // ====================================================================== VST3
 
+/// No Android não existem plugins VST3: o bloco não carrega e avisa.
+#[cfg(target_os = "android")]
+pub struct RtControl;
+
+#[cfg(target_os = "android")]
+impl RtControl {
+    pub fn service_teardown(&mut self) -> bool {
+        true
+    }
+    pub fn set_parameter(&mut self, _id: u32, _value: f64) {}
+}
+
+#[cfg(target_os = "android")]
+pub struct VstSlot;
+
+#[cfg(target_os = "android")]
+impl VstSlot {
+    fn load(_path: &Path, _sr: f32, _saved: &[(u32, f64)]) -> Result<(Self, VstUi)> {
+        Err(anyhow!("plugins VST3 não existem no Android"))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Processor for VstSlot {
+    fn process(&mut self, _l: &mut [f32], _r: &mut [f32], _stereo: &mut bool) {}
+    fn reset(&mut self) {}
+}
+
+#[cfg(not(target_os = "android"))]
 pub struct VstSlot {
     runner: RealtimePluginRunner,
     bufs: AudioBuffers,
@@ -577,6 +610,7 @@ pub struct VstSlot {
     n_out: usize,
 }
 
+#[cfg(not(target_os = "android"))]
 impl VstSlot {
     fn load(path: &Path, sr: f32, saved: &[(u32, f64)]) -> Result<(Self, VstUi)> {
         let mut host = vst3_host::Vst3Host::builder()
@@ -610,6 +644,7 @@ impl VstSlot {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Processor for VstSlot {
     fn process(&mut self, l: &mut [f32], r: &mut [f32], stereo: &mut bool) {
         let n = l.len().min(MAX_BLOCK);

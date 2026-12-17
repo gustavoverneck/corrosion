@@ -15,7 +15,8 @@ pub(crate) mod settings_ui;
 mod tuner_ui;
 mod update_ui;
 
-use crate::chain::{build_slot, Instrument, Preset, SlotSpec, VstUi};
+use crate::chain::{build_slot, Instrument, Preset, RtControl, SlotSpec, VstUi};
+use crate::files::{self, BrowserResult, FolderTarget, Purpose, Request};
 use crate::engine::{self, Cmd, DeviceConfig, DeviceList, Master, Running, Slot, Stats};
 use crate::i18n::{self, tr, trf};
 use crate::params::{gain_to_db, ParamDef, SlotShared};
@@ -30,7 +31,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use vst3_host::realtime::RtControl;
 
 pub(crate) struct UiSlot {
     pub spec: SlotSpec,
@@ -143,6 +143,10 @@ pub struct App {
     pub(crate) mic_meter: [f32; crate::drumkit::MAX_MICS],
     /// Amostras .wav já carregadas (ficam na memória enquanto o app está aberto).
     pub(crate) samples: HashMap<PathBuf, (&'static [f32], f32)>,
+    /// Pedido de arquivo feito pela interface (atendido no fim do quadro).
+    pub(crate) file_req: Option<Request>,
+    /// Navegador de arquivos aberto (Android).
+    browser: Option<files::Browser>,
 }
 
 impl App {
@@ -197,6 +201,8 @@ impl App {
             status: tr("Parado. Clique em Ligar para começar a tocar.").into(),
             error: None,
             toasts: Vec::new(),
+            file_req: None,
+            browser: None,
             meter_in: -90.0,
             meter_out: -90.0,
             cpu: 0.0,
@@ -254,7 +260,7 @@ impl App {
         }
         // Procura versão nova no máximo a cada 6 horas (só avisa; instalar é pergunta).
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        if app.settings.check_updates && now.saturating_sub(app.settings.last_update_check) > 6 * 3600 {
+        if app.settings.check_updates && !crate::platform::ANDROID && now.saturating_sub(app.settings.last_update_check) > 6 * 3600 {
             app.settings.last_update_check = now;
             app.updater.check(false);
         }
@@ -271,6 +277,8 @@ impl App {
     // ------------------------------------------------------------ mensagens
 
     pub(crate) fn notify(&mut self, text: impl Into<String>, action: Option<ToastAction>) {
+        // Sem gerenciador de arquivos para abrir (Android): o aviso fica só com o texto.
+        let action = action.filter(|a| crate::platform::can_reveal() || !matches!(a, ToastAction::Reveal(_)));
         self.toasts.push(Toast { text: text.into(), error: false, action, born: Instant::now() });
         if self.toasts.len() > 4 {
             self.toasts.remove(0);
@@ -286,6 +294,11 @@ impl App {
     pub(crate) fn start(&mut self) {
         self.stop();
         self.error = None;
+        if !crate::platform::has_mic_permission() {
+            crate::platform::request_permissions();
+            self.fail(tr("O Corrosion precisa do microfone para ouvir o instrumento. Permita o acesso e ligue o áudio de novo."));
+            return;
+        }
         let sr = match engine::resolve_sample_rate(&self.cfg) {
             Ok(sr) => sr,
             Err(e) => {
@@ -662,24 +675,61 @@ impl App {
     pub(crate) fn save_as(&mut self) {
         let folder = self.settings.folders.presets.clone();
         let _ = std::fs::create_dir_all(&folder);
-        if let Some(p) = rfd::FileDialog::new()
-            .add_filter(tr("Preset do Corrosion"), &["json"])
-            .set_directory(&folder)
-            .set_file_name(format!("{}.json", self.preset.nome))
-            .save_file()
-        {
-            self.save_to(p);
-        }
+        self.file_req = Some(Request::save(Purpose::SavePreset, tr("Preset do Corrosion"), "json", Some(folder), format!("{}.json", self.preset.nome)));
     }
 
     pub(crate) fn open_dialog(&mut self) {
         let folder = self.settings.folders.presets.clone();
-        let mut dlg = rfd::FileDialog::new().add_filter(tr("Preset do Corrosion"), &["json"]);
-        if folder.exists() {
-            dlg = dlg.set_directory(&folder);
+        self.file_req = Some(Request::open(Purpose::OpenPreset, tr("Preset do Corrosion"), &["json"], Some(folder)));
+    }
+
+    /// Atende o pedido de arquivo: janela do sistema no desktop, navegador
+    /// dentro do app no Android.
+    fn handle_files(&mut self, ctx: &egui::Context) {
+        if let Some(req) = self.file_req.take() {
+            // CORROSION_FILE_BROWSER=1 mostra no desktop o navegador do Android (para testes).
+            #[cfg(not(target_os = "android"))]
+            if std::env::var_os("CORROSION_FILE_BROWSER").is_none() {
+                if let Some(p) = files::pick_native(&req) {
+                    self.on_file(req.purpose, p);
+                }
+                return;
+            }
+            self.browser = Some(files::Browser::new(req));
         }
-        if let Some(p) = dlg.pick_file() {
-            self.open_path(p);
+        if let Some(b) = self.browser.as_mut() {
+            match b.ui(ctx) {
+                BrowserResult::Pending => {}
+                BrowserResult::Cancel => self.browser = None,
+                BrowserResult::Done(p) => {
+                    let purpose = b.req.purpose.clone();
+                    self.browser = None;
+                    self.on_file(purpose, p);
+                }
+            }
+        }
+    }
+
+    fn on_file(&mut self, purpose: Purpose, p: PathBuf) {
+        use crate::chain::SlotKind;
+        let spec = |kind| SlotSpec { kind, desligado: false, valores: vec![] };
+        match purpose {
+            Purpose::AddNam => self.add_slot(spec(SlotKind::Nam { arquivo: p })),
+            Purpose::AddIr => self.add_slot(spec(SlotKind::Ir { arquivo: p })),
+            Purpose::AddVst => self.add_slot(spec(SlotKind::Vst3 { arquivo: p, parametros: vec![] })),
+            Purpose::OpenPreset => self.open_path(p),
+            Purpose::SavePreset => self.save_to(p),
+            Purpose::DrumSample(i) => self.set_piece_file(i, p),
+            Purpose::Folder(t) => {
+                let f = &mut self.settings.folders;
+                match t {
+                    FolderTarget::Presets => f.presets = p,
+                    FolderTarget::Recordings => f.recordings = p,
+                    FolderTarget::Nam => f.nam = Some(p),
+                    FolderTarget::Ir => f.ir = Some(p),
+                    FolderTarget::Vst3 => f.vst3 = Some(p),
+                }
+            }
         }
     }
 
@@ -1102,8 +1152,18 @@ impl App {
             }
             self.saved_settings = self.settings.clone();
         }
-        if (self.zoom - self.settings.ui_scale).abs() > 1e-3 {
-            self.zoom = self.settings.ui_scale;
+        // No Android a tela pode ser menor que a interface (pensada para ~1200 × 720
+        // pontos): reduz o zoom até caber. O ajuste de escala do usuário vale por cima.
+        let fit = if crate::platform::ANDROID {
+            let r = ctx.content_rect();
+            let z = ctx.zoom_factor();
+            ((r.width() * z) / 1200.0).min((r.height() * z) / 700.0).clamp(0.4, 1.0)
+        } else {
+            1.0
+        };
+        let want = self.settings.ui_scale * fit;
+        if (self.zoom - want).abs() > 1e-2 {
+            self.zoom = want;
             ctx.set_zoom_factor(self.zoom);
         }
     }
@@ -1163,21 +1223,7 @@ pub(crate) fn short(s: &str, max: usize) -> String {
 
 /// Abre o gerenciador de arquivos mostrando o arquivo (ou a pasta).
 pub(crate) fn reveal(p: &Path) {
-    let r = if cfg!(windows) {
-        if p.is_file() {
-            std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn()
-        } else {
-            std::process::Command::new("explorer").arg(p).spawn()
-        }
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(if p.is_file() { "-R" } else { "" }).arg(p).spawn()
-    } else {
-        let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
-        std::process::Command::new("xdg-open").arg(dir).spawn()
-    };
-    if let Err(e) = r {
-        eprintln!("não consegui abrir {}: {e}", p.display());
-    }
+    crate::platform::reveal(p);
 }
 
 impl eframe::App for App {
@@ -1217,6 +1263,8 @@ impl eframe::App for App {
         self.ui_editor(&ctx);
         self.ui_diag_window(&ctx);
         self.ui_update_prompt(&ctx);
+        self.handle_files(&ctx);
+        crate::platform::soft_keyboard(ctx.egui_wants_keyboard_input());
         self.ui_toasts(&ctx);
         self.update_title(&ctx);
         ctx.request_repaint_after(Duration::from_millis(33));

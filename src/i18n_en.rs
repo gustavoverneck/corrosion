@@ -14,6 +14,27 @@ pub fn en_drum(s: &str) -> Option<&'static str> {
 
 pub fn en(s: &str) -> Option<&'static str> {
     Some(match s {
+        // ---------------------------------------------------------- arquivos (Android)
+        "Sem permissão para ler esta pasta." => "No permission to read this folder.",
+        "Escolher pasta" => "Choose folder",
+        "Para abrir arquivos baixados de outros apps (amps NAM, IRs), libere o acesso a todos os arquivos." => "To open files downloaded by other apps (NAM amps, IRs), allow access to all files.",
+        "Liberar acesso" => "Allow access",
+        "O Corrosion precisa do microfone para ouvir o instrumento. Permita o acesso e ligue o áudio de novo." => "Corrosion needs the microphone to hear your instrument. Allow access and turn audio on again.",
+        "Sem isso, use a Pasta do app: copie os arquivos para ela pelo cabo USB do computador." => "Without it, use the App folder: copy files into it from a computer over USB.",
+        "Voltar uma pasta" => "Up one folder",
+        "Pasta vazia (ou sem arquivos deste tipo)." => "Empty folder (or no files of this type).",
+        "Nome" => "Name",
+        "Salvar aqui" => "Save here",
+        "Usar esta pasta" => "Use this folder",
+        "Abrir: {}" => "Open: {}",
+        "Salvar: {}" => "Save: {}",
+        "Mostrando: {}" => "Showing: {}",
+        "As gravações ficam em {}" => "Recordings are saved in {}",
+        "Download" => "Downloads",
+        "Música" => "Music",
+        "Documentos" => "Documents",
+        "Armazenamento" => "Storage",
+        "Pasta do app" => "App folder",
         // ---------------------------------------------------------- geral
         "Entrada" => "Input",
         "Saída" => "Output",

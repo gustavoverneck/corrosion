@@ -18,21 +18,32 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 claxon = "0.4"
 cpal = "0.18"
 dirs = "6"
-eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 flacenc = "0.5"
 hound = "3.5"
-midir = "0.11"
-mp3lame-encoder = "0.2"
 nam-rs = "0.5"
 realfft = "3.5"
-rfd = "0.15"
 rtrb = "0.4"
-self-replace = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Desktop (Windows, Linux, macOS)
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+midir = "0.11"
+mp3lame-encoder = "0.2"
+rfd = "0.15"
+self-replace = "1"
 sha2 = "0.10"
 ureq = { version = "3", features = ["json", "platform-verifier"] }
 vst3-host = { version = "0.12", default-features = false }
+
+# Android: a mesma interface (egui) dentro de uma NativeActivity, áudio por AAudio.
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+cpal = { version = "0.18", features = ["realtime"] }
+jni = "0.22"
+ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.18", features = ["realtime"] }

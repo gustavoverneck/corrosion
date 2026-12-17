@@ -1,0 +1,60 @@
+//! Entrada do app no Android (NativeActivity). O APK carrega esta biblioteca e
+//! chama `android_main`.
+
+use android_activity::{AndroidApp, WindowManagerFlags};
+use std::sync::OnceLock;
+
+static APP: OnceLock<AndroidApp> = OnceLock::new();
+
+/// Mostra ou esconde o teclado da tela (pedido explícito: no NativeActivity o
+/// pedido implícito do egui às vezes é ignorado).
+pub(crate) fn soft_keyboard(show: bool) {
+    if let Some(app) = APP.get() {
+        if show {
+            app.show_soft_input(false);
+        } else {
+            app.hide_soft_input(false);
+        }
+    }
+}
+
+#[no_mangle]
+fn android_main(app: AndroidApp) {
+    // Mensagens de erro e pânico vão para o logcat (adb logcat -s Corrosion).
+    std::panic::set_hook(Box::new(|info| {
+        log_line(&format!("pânico: {info}"));
+    }));
+    crate::platform::set_app_dirs(app.internal_data_path(), app.external_data_path());
+    let _ = APP.set(app.clone());
+    // Tela acesa enquanto o app está aberto: ninguém quer o celular apagando no meio da música.
+    app.set_window_flags(WindowManagerFlags::KEEP_SCREEN_ON, WindowManagerFlags::empty());
+    std::thread::spawn(crate::drums::preload);
+    // Microfone (e arquivos no Android antigo): o sistema mostra o pedido.
+    if !crate::platform::has_mic_permission() {
+        crate::platform::request_permissions();
+    }
+    let opts = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
+    let r = eframe::run_native(
+        "Corrosion",
+        opts,
+        Box::new(|cc| {
+            crate::theme::install(&cc.egui_ctx);
+            Ok(Box::new(crate::gui::App::new(None)))
+        }),
+    );
+    if let Err(e) = r {
+        log_line(&format!("erro ao abrir a interface: {e}"));
+    }
+}
+
+/// Escreve no logcat (sem dependências: usa a função C do Android).
+fn log_line(msg: &str) {
+    extern "C" {
+        fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+    }
+    let tag = c"Corrosion";
+    if let Ok(text) = std::ffi::CString::new(msg.replace('\0', " ")) {
+        // 6 = ERROR
+        unsafe { __android_log_write(6, tag.as_ptr(), text.as_ptr()) };
+    }
+}

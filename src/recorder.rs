@@ -33,6 +33,14 @@ pub enum Format {
 
 impl Format {
     pub const ALL: [Format; 3] = [Format::Wav, Format::Flac, Format::Mp3];
+    /// Formatos que esta versão grava (no Android ainda não há MP3).
+    pub fn available() -> &'static [Format] {
+        if cfg!(target_os = "android") {
+            &[Format::Wav, Format::Flac]
+        } else {
+            &Format::ALL
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Format::Wav => "WAV",
@@ -515,6 +523,12 @@ pub fn wav_to_flac(src: &Path, dst: &Path, bits: usize) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "android")]
+pub fn wav_to_mp3(_src: &Path, _dst: &Path, _kbps: u32, _sr: u32) -> Result<()> {
+    Err(anyhow!("gravação em MP3 ainda não existe no Android; use WAV ou FLAC"))
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn wav_to_mp3(src: &Path, dst: &Path, kbps: u32, sr: u32) -> Result<()> {
     use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, InterleavedPcm, MonoPcm};
     use std::io::Write;

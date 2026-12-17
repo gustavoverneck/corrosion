@@ -6,17 +6,36 @@ use anyhow::{anyhow, Result};
 use std::sync::Arc;
 
 /// Nomes das portas MIDI de entrada disponíveis.
+#[cfg(not(target_os = "android"))]
 pub fn ports() -> Vec<String> {
     let Ok(m) = midir::MidiInput::new("Corrosion") else { return Vec::new() };
     m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect()
 }
 
 /// Conexão aberta com uma porta. Fechar = soltar este valor.
+#[cfg(not(target_os = "android"))]
 pub struct MidiConn {
     pub name: String,
     _conn: midir::MidiInputConnection<()>,
 }
 
+// No Android o MIDI por USB usa a API do sistema (próxima etapa).
+#[cfg(target_os = "android")]
+pub struct MidiConn {
+    pub name: String,
+}
+
+#[cfg(target_os = "android")]
+pub fn ports() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(target_os = "android")]
+pub fn connect(_name: &str, _shared: Arc<DrumShared>) -> Result<MidiConn> {
+    Err(anyhow!("o MIDI por USB no Android chega numa próxima versão"))
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn connect(name: &str, shared: Arc<DrumShared>) -> Result<MidiConn> {
     let mut input = midir::MidiInput::new("Corrosion").map_err(|e| anyhow!("MIDI indisponível: {e}"))?;
     // Relógio e "active sensing" não interessam (e chegam várias vezes por segundo).
