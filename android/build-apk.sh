@@ -17,7 +17,8 @@ code=$((major * 10000 + minor * 100 + patch))
 out=${OUT:-dist/corrosion-android.apk}
 
 bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
+# A plataforma só serve para ligar os recursos: a estável mais nova (sem betas).
+platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)
 echo "build-tools: $bt"
 echo "plataforma:  $platform"
 echo "versão:      $version ($code)"
