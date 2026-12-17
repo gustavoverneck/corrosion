@@ -13,6 +13,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod chain;
+mod drumkit;
 mod drums;
 mod drums_data;
 mod dsp;
@@ -20,6 +21,7 @@ mod engine;
 mod gui;
 mod i18n;
 mod i18n_en;
+mod midi;
 mod params;
 mod recorder;
 mod rhythm;

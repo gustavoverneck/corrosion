@@ -79,12 +79,33 @@ struct SampleVoice {
     pan_l: f32,
     pan_r: f32,
     age: u32,
+    /// Avanço por amostra de saída (taxa do arquivo / taxa da placa × afinação).
+    step: f64,
+    /// Peça do kit que tocou esta voz (para abafar); 255 = nenhuma.
+    piece: u8,
+    /// A partir de quantas amostras começa a sumir (chimbal meio aberto).
+    stop_at: u32,
 }
 
 impl Default for SampleVoice {
     fn default() -> Self {
-        Self { active: false, inst: 0, data: &[], pos: 0.0, gain: 0.0, fade: 1.0, fading: false, pan_l: 1.0, pan_r: 1.0, age: 0 }
+        Self { active: false, inst: 0, data: &[], pos: 0.0, gain: 0.0, fade: 1.0, fading: false, pan_l: 1.0, pan_r: 1.0, age: 0, step: 1.0, piece: NO_PIECE, stop_at: u32::MAX }
     }
+}
+
+const NO_PIECE: u8 = 255;
+
+/// Ajustes de um golpe tocado pelo kit configurável (MIDI).
+#[derive(Clone, Copy, Debug)]
+pub struct Tweak {
+    /// Afinação como razão de velocidade (1.0 = original).
+    pub rate: f32,
+    pub gain: f32,
+    /// −1 esquerda … +1 direita.
+    pub pan: f32,
+    pub piece: u8,
+    /// Começa a sumir depois deste tempo (segundos), se houver.
+    pub cut_after: Option<f32>,
 }
 
 // ------------------------------------------------------------------ síntese
@@ -167,6 +188,9 @@ struct SynthVoice {
     pan_l: f32,
     pan_r: f32,
     seed: u32,
+    /// Afinação (multiplica as frequências).
+    rate: f32,
+    piece: u8,
 }
 
 const METAL_HZ: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
@@ -212,14 +236,14 @@ impl DrumMachine {
         }
         let kit = kit.min(KITS.len() - 1);
         if kit != ELECTRONIC && inst < NUM_DRUMS && inst != CLAP {
-            if self.trigger_sample(inst, vel, kit) {
+            if self.trigger_sample(inst, vel, kit).is_some() {
                 return;
             }
         }
         self.trigger_synth(inst, vel);
     }
 
-    fn trigger_sample(&mut self, inst: usize, vel: f32, kit: usize) -> bool {
+    fn trigger_sample(&mut self, inst: usize, vel: f32, kit: usize) -> Option<usize> {
         let layers = &bank()[kit][inst];
         // Fantasma → camada fraca, normal → média, acento → forte.
         let mut layer = if vel < 0.5 { 0 } else if vel < 0.85 { 1 } else { 2 };
@@ -228,7 +252,7 @@ impl DrumMachine {
         }
         let reps = &layers[layer];
         if reps.is_empty() {
-            return false;
+            return None;
         }
         self.rr[inst] = (self.rr[inst] + 1) % reps.len();
         let data = reps[self.rr[inst]];
@@ -246,19 +270,89 @@ impl DrumMachine {
             pan_l: (1.0 - p).min(1.0),
             pan_r: (1.0 + p).min(1.0),
             age: 0,
+            step: SAMPLE_RATE / self.sr as f64,
+            piece: NO_PIECE,
+            stop_at: u32::MAX,
         };
-        let slot = match self.samples.iter().position(|x| !x.active) {
+        let slot = self.free_sample_slot();
+        self.samples[slot] = v;
+        Some(slot)
+    }
+
+    fn free_sample_slot(&self) -> usize {
+        match self.samples.iter().position(|x| !x.active) {
             Some(i) => i,
             None => self.samples.iter().enumerate().max_by_key(|(_, x)| x.age).map(|(i, _)| i).unwrap_or(0),
-        };
+        }
+    }
+
+    /// Golpe do kit configurável: um instrumento de qualquer kit, com afinação,
+    /// volume e pan próprios. A força (`vel`, 0..1) escolhe a camada e o volume.
+    pub fn trigger_with(&mut self, inst: usize, vel: f32, kit: usize, t: Tweak) {
+        if vel <= 0.0 || inst >= NUM_DRUMS {
+            return;
+        }
+        let kit = kit.min(KITS.len() - 1);
+        if kit != ELECTRONIC && inst != CLAP {
+            if let Some(i) = self.trigger_sample(inst, vel, kit) {
+                let sr = self.sr;
+                Self::apply_tweak(&mut self.samples[i], sr, SAMPLE_RATE, vel, t);
+                return;
+            }
+        }
+        if let Some(i) = self.trigger_synth_rate(inst, vel, t.rate) {
+            let v = &mut self.synth[i];
+            v.gain *= t.gain;
+            v.piece = t.piece;
+            let p = t.pan.clamp(-1.0, 1.0);
+            v.pan_l = (1.0 - p).min(1.0);
+            v.pan_r = (1.0 + p).min(1.0);
+        }
+    }
+
+    /// Golpe com uma amostra do usuário (mono, a `src_sr` Hz).
+    pub fn trigger_data(&mut self, data: &'static [f32], src_sr: f32, vel: f32, t: Tweak) {
+        if vel <= 0.0 || data.len() < 2 {
+            return;
+        }
+        let slot = self.free_sample_slot();
+        let mut v = SampleVoice { active: true, inst: NUM_DRUMS, data, gain: 1.0, ..Default::default() };
+        Self::apply_tweak(&mut v, self.sr, src_sr as f64, vel, t);
         self.samples[slot] = v;
-        true
+    }
+
+    fn apply_tweak(v: &mut SampleVoice, sr: f32, src_sr: f64, vel: f32, t: Tweak) {
+        // Dentro da mesma camada, a força ainda muda o volume (dinâmica contínua).
+        v.gain *= t.gain * (0.25 + 0.75 * vel.clamp(0.0, 1.0));
+        v.step = src_sr / sr as f64 * t.rate.max(0.05) as f64;
+        let p = t.pan.clamp(-1.0, 1.0);
+        v.pan_l = (1.0 - p).min(1.0);
+        v.pan_r = (1.0 + p).min(1.0);
+        v.piece = t.piece;
+        v.stop_at = t.cut_after.map(|s| (s * sr) as u32).unwrap_or(u32::MAX);
+    }
+
+    /// Abafa tudo o que a peça `piece` está tocando (chimbal fechando, prato segurado).
+    pub fn choke(&mut self, piece: u8) {
+        for v in self.samples.iter_mut().filter(|v| v.active && v.piece == piece) {
+            v.fading = true;
+        }
+        for v in self.synth.iter_mut().filter(|v| v.active && v.piece == piece) {
+            v.a1 *= 0.05;
+            v.a2 *= 0.05;
+            v.na *= 0.05;
+            v.bursts = 0;
+        }
     }
 
     fn trigger_synth(&mut self, inst: usize, vel: f32) {
+        self.trigger_synth_rate(inst, vel, 1.0);
+    }
+
+    fn trigger_synth_rate(&mut self, inst: usize, vel: f32, rate: f32) -> Option<usize> {
         let sr = self.sr;
         let r = self.rand();
-        let mut v = SynthVoice { active: true, inst, seed: (r * u32::MAX as f32) as u32 | 1, f1_coef: 1.0, sat: 0.0, ..Default::default() };
+        let mut v = SynthVoice { active: true, inst, seed: (r * u32::MAX as f32) as u32 | 1, f1_coef: 1.0, sat: 0.0, rate, piece: NO_PIECE, ..Default::default() };
         let c = |ms| self.coef(ms);
         match inst {
             KICK => {
@@ -270,7 +364,7 @@ impl DrumMachine {
                 v.c1 = c(520.0);
                 v.na = 0.25 * vel;
                 v.nc = c(1.5);
-                v.svf = Svf::new(sr, 3000.0, 0.7);
+                v.svf = Svf::new(sr, 3000.0 * rate, 0.7);
                 v.sat = 1.6;
             }
             SNARE => {
@@ -284,7 +378,7 @@ impl DrumMachine {
                 v.c2 = c(50.0);
                 v.na = 0.85 * vel;
                 v.nc = c(170.0);
-                v.svf = Svf::new(sr, 1800.0, 0.7);
+                v.svf = Svf::new(sr, 1800.0 * rate, 0.7);
                 v.out = Out::High;
             }
             RIM => {
@@ -301,21 +395,21 @@ impl DrumMachine {
                 v.nstart = v.na;
                 v.nc = c(7.0);
                 v.bursts = 3;
-                v.svf = Svf::new(sr, 1100.0, 1.6);
+                v.svf = Svf::new(sr, 1100.0 * rate, 1.6);
                 v.out = Out::Band;
             }
             HAT_C | HAT_O => {
                 v.src = Source::Metal;
                 v.na = 0.55 * vel;
                 v.nc = c(if inst == HAT_C { 55.0 } else { 380.0 });
-                v.svf = Svf::new(sr, 9500.0, 1.2);
+                v.svf = Svf::new(sr, 9500.0 * rate, 1.2);
                 v.out = Out::Band;
             }
             RIDE => {
                 v.src = Source::Metal;
                 v.na = 0.32 * vel;
                 v.nc = c(1100.0);
-                v.svf = Svf::new(sr, 6500.0, 0.9);
+                v.svf = Svf::new(sr, 6500.0 * rate, 0.9);
                 v.out = Out::Band;
                 v.f1 = 3150.0;
                 v.f1_end = 3150.0;
@@ -326,7 +420,7 @@ impl DrumMachine {
                 v.src = Source::Metal;
                 v.na = 0.5 * vel;
                 v.nc = c(1500.0);
-                v.svf = Svf::new(sr, 5000.0, 0.5);
+                v.svf = Svf::new(sr, 5000.0 * rate, 0.5);
                 v.out = Out::High;
             }
             TOM_H | TOM_L => {
@@ -338,7 +432,7 @@ impl DrumMachine {
                 v.c1 = c(d);
                 v.na = 0.1 * vel;
                 v.nc = c(8.0);
-                v.svf = Svf::new(sr, 5000.0, 0.7);
+                v.svf = Svf::new(sr, 5000.0 * rate, 0.7);
             }
             CLICK_HI | CLICK_LO => {
                 v.f1 = if inst == CLICK_HI { 1600.0 } else { 1100.0 };
@@ -346,8 +440,11 @@ impl DrumMachine {
                 v.a1 = if inst == CLICK_HI { 0.8 } else { 0.55 } * vel;
                 v.c1 = c(18.0);
             }
-            _ => return,
+            _ => return None,
         }
+        v.f1 *= rate;
+        v.f1_end *= rate;
+        v.f2 *= rate;
         v.nstart = v.na;
         v.gain = match inst {
             KICK => 0.2,
@@ -367,13 +464,13 @@ impl DrumMachine {
             None => self.synth.iter().enumerate().max_by_key(|(_, x)| x.t).map(|(i, _)| i).unwrap_or(0),
         };
         self.synth[slot] = v;
+        Some(slot)
     }
 
     /// Mistura um quadro: bateria com ganho `drum_g`, cliques com `click_g`.
     #[inline]
     pub fn tick(&mut self, drum_g: f32, click_g: f32) -> (f32, f32) {
         let (mut l, mut r) = (0.0f32, 0.0f32);
-        let step = SAMPLE_RATE / self.sr as f64;
         let fade_step = 1.0 / (0.015 * self.sr);
         for v in self.samples.iter_mut().filter(|v| v.active) {
             let i = v.pos as usize;
@@ -386,8 +483,11 @@ impl DrumMachine {
             let g = v.gain * v.fade * drum_g;
             l += s * g * v.pan_l;
             r += s * g * v.pan_r;
-            v.pos += step;
+            v.pos += v.step;
             v.age += 1;
+            if v.age >= v.stop_at {
+                v.fading = true;
+            }
             if v.fading {
                 v.fade -= fade_step;
             }
@@ -417,7 +517,7 @@ impl DrumMachine {
                     Source::Metal => {
                         let mut m = 0.0;
                         for (k, ph) in v.mph.iter_mut().enumerate() {
-                            *ph = (*ph + METAL_HZ[k] / sr).fract();
+                            *ph = (*ph + METAL_HZ[k] * v.rate / sr).fract();
                             m += if *ph < 0.5 { 1.0 } else { -1.0 };
                         }
                         m / 6.0

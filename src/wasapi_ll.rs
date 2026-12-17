@@ -361,8 +361,8 @@ fn start_duplex(
 ) -> std::result::Result<Streams, DuplexError> {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel::<std::result::Result<(Info, u16), Returned>>();
-    let (host, in_name, out_name, want, sel, margin) =
-        (cfg.host.clone(), cfg.input.clone(), cfg.output.clone(), cfg.buffer, cfg.input_channel, cfg.safety);
+    let sel: Vec<usize> = std::iter::once(cfg.input_channel).chain(cfg.extra_channels.iter().copied()).collect();
+    let (host, in_name, out_name, want, margin) = (cfg.host.clone(), cfg.input.clone(), cfg.output.clone(), cfg.buffer, cfg.safety);
     let stop2 = stop.clone();
     let spawned = std::thread::Builder::new().name("corrosion-duplex".into()).spawn(move || {
         duplex_thread(host, in_name, out_name, want, sel, margin, sr, input, out, stop2, stats, tx)
@@ -398,7 +398,7 @@ fn duplex_thread(
     in_name: String,
     out_name: String,
     want: u32,
-    sel: usize,
+    sel: Vec<usize>,
     margin: usize,
     sr: u32,
     mut input: Producer<f32>,
@@ -431,7 +431,8 @@ fn duplex_thread(
     let exclusive = host == HOST_EXCLUSIVE;
     let (cch, cbps, cba) = (ci.format.get_nchannels() as usize, ci.sample.bytes(), ci.format.get_blockalign() as usize);
     let (rch, rbps, rba) = (ro.format.get_nchannels() as usize, ro.sample.bytes(), ro.format.get_blockalign() as usize);
-    let sel = sel.min(cch - 1);
+    // Canais capturados (o do instrumento e, na bateria microfonada, os outros).
+    let sel: Vec<usize> = sel.iter().map(|&c| c.min(cch - 1)).collect();
     let rsample = ro.sample;
     // Nível mantido no buffer de saída logo após cada escrita: um bloco da maior
     // das duas direções + a margem. É isso que define a latência da saída.
@@ -495,8 +496,14 @@ fn duplex_thread(
                 break;
             }
             for f in 0..n {
-                let off = f * cba + sel * cbps;
-                let _ = input.push(ci.sample.decode(&ibuf[off..off + cbps]));
+                // Só quadros inteiros, para os canais não se desalinharem.
+                if input.slots() < sel.len() {
+                    break;
+                }
+                for &c in &sel {
+                    let off = f * cba + c * cbps;
+                    let _ = input.push(ci.sample.decode(&ibuf[off..off + cbps]));
+                }
             }
             let pad = match ro.client.get_current_padding() {
                 Ok(p) => p as usize,
@@ -577,7 +584,8 @@ fn start_separate(
     // ---- entrada
     let (tx, rx) = mpsc::channel::<Result<Info, String>>();
     {
-        let (host, name, want, sel) = (cfg.host.clone(), cfg.input.clone(), cfg.buffer, cfg.input_channel);
+        let sel: Vec<usize> = std::iter::once(cfg.input_channel).chain(cfg.extra_channels.iter().copied()).collect();
+        let (host, name, want) = (cfg.host.clone(), cfg.input.clone(), cfg.buffer);
         let (stop, stats) = (stop.clone(), stats.clone());
         streams.threads.push(std::thread::Builder::new().name("corrosion-entrada".into()).spawn(move || {
             let _ = initialize_mta();
@@ -600,7 +608,7 @@ fn start_separate(
             let ch = o.format.get_nchannels() as usize;
             let bps = o.sample.bytes();
             let ba = o.format.get_blockalign() as usize;
-            let sel = sel.min(ch - 1);
+            let sel: Vec<usize> = sel.iter().map(|&c| c.min(ch - 1)).collect();
             let mut buf = vec![0u8; frames * ba * 2];
             if let Err(e) = o.client.start_stream() {
                 let _ = tx.send(Err(format!("{e}")));
@@ -636,8 +644,13 @@ fn start_separate(
                         }
                     };
                     for f in 0..n {
-                        let off = f * ba + sel * bps;
-                        let _ = input.push(o.sample.decode(&buf[off..off + bps]));
+                        if input.slots() < sel.len() {
+                            break;
+                        }
+                        for &c in &sel {
+                            let off = f * ba + c * bps;
+                            let _ = input.push(o.sample.decode(&buf[off..off + bps]));
+                        }
                     }
                     if exclusive || n == 0 {
                         break;

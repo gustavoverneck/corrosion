@@ -49,6 +49,8 @@ pub struct Master {
     pub recording: Arc<AtomicBool>,
     /// Quadros que não couberam na fila de gravação.
     pub rec_dropped: Arc<AtomicU32>,
+    /// Aba Bateria: kit por MIDI e microfones.
+    pub drums: Arc<crate::drumkit::DrumShared>,
 }
 
 impl Master {
@@ -63,6 +65,7 @@ impl Master {
             bypass_all: AtomicBool::new(false),
             recording: Arc::new(AtomicBool::new(false)),
             rec_dropped: Arc::new(AtomicU32::new(0)),
+            drums: Arc::new(crate::drumkit::DrumShared::default()),
         }
     }
 }
@@ -170,6 +173,11 @@ struct Engine {
     /// Cópias para a gravação: sinal cru da placa e instrumento com efeitos.
     rec_raw: Vec<f32>,
     rec_wet: [Vec<f32>; 2],
+    /// Canais extras da entrada (bateria microfonada); o primeiro canal fica em `l`.
+    multi: Vec<Vec<f32>>,
+    dry_r: Vec<f32>,
+    kit: crate::drumkit::KitPlayer,
+    mics: crate::drumkit::MicMixer,
 }
 
 impl Engine {
@@ -216,18 +224,42 @@ impl Engine {
                 let _ = self.tuner.push(x);
             }
         }
-        self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get()));
+        // Aba Bateria: o kit (MIDI) ou a soma dos microfones substitui a entrada.
+        let drum_mode = self.master.drums.mode.load(Ordering::Relaxed);
+        self.kit.process(l, r, drum_mode == 1);
+        let mut stereo = false;
+        match drum_mode {
+            1 => stereo = true,
+            2 => {
+                self.rec_raw[..n].copy_from_slice(l);
+                let mut inputs: [&[f32]; crate::drumkit::MAX_MICS] = [&[]; crate::drumkit::MAX_MICS];
+                inputs[0] = &self.rec_raw[..n];
+                let k = (self.multi.len() + 1).min(crate::drumkit::MAX_MICS);
+                for c in 1..k {
+                    inputs[c] = &self.multi[c - 1][..n];
+                }
+                self.mics.process(&inputs[..k], l, r);
+                stereo = true;
+            }
+            _ => self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get())),
+        }
 
         let want: f32 = if self.master.bypass_all.load(Ordering::Relaxed) { 1.0 } else { 0.0 };
         if want >= 1.0 && self.bypass_mix >= 1.0 {
             // Som direto: a cadeia nem roda.
-            r.copy_from_slice(l);
+            if !stereo {
+                r.copy_from_slice(l);
+            }
         } else {
             let fading = self.bypass_mix > 0.0 || want > 0.0;
             if fading {
                 self.dry[..n].copy_from_slice(l);
+                if stereo {
+                    self.dry_r[..n].copy_from_slice(r);
+                } else {
+                    self.dry_r[..n].copy_from_slice(l);
+                }
             }
-            let mut stereo = false;
             for slot in self.slots.iter_mut() {
                 if !slot.shared.bypassed() {
                     slot.proc.process(l, r, &mut stereo);
@@ -245,9 +277,8 @@ impl Engine {
                         (self.bypass_mix - self.bypass_step).max(want)
                     };
                     let m = self.bypass_mix;
-                    let d = self.dry[i];
-                    l[i] = l[i] * (1.0 - m) + d * m;
-                    r[i] = r[i] * (1.0 - m) + d * m;
+                    l[i] = l[i] * (1.0 - m) + self.dry[i] * m;
+                    r[i] = r[i] * (1.0 - m) + self.dry_r[i] * m;
                 }
             }
         }
@@ -324,6 +355,10 @@ pub struct DeviceConfig {
     pub output: String,
     /// Canal da entrada onde a guitarra está ligada (0 = primeiro).
     pub input_channel: usize,
+    /// Canais capturados além do principal (bateria microfonada). Não é salvo:
+    /// vem da aba Bateria.
+    #[serde(skip)]
+    pub extra_channels: Vec<usize>,
     pub sample_rate: u32,
     /// Tamanho do buffer em amostras (0 = padrão do driver).
     pub buffer: u32,
@@ -352,6 +387,7 @@ impl Default for DeviceConfig {
             input,
             output,
             input_channel: 0,
+            extra_channels: Vec::new(),
             sample_rate: 48000,
             buffer: 128,
             safety: 32,
@@ -444,6 +480,8 @@ pub struct Running {
     /// Detalhes do modo de áudio (mostrados na barra de status).
     pub note: Option<String>,
     pub cmds: Producer<Cmd>,
+    /// Sons e mapa de notas do kit da aba Bateria.
+    pub kit_cmds: Producer<crate::drumkit::KitCmd>,
     pub garbage: Consumer<Slot>,
     pub tuner: Consumer<f32>,
     pub sample_rate: u32,
@@ -490,6 +528,12 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
     let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING);
+    let (kit_prod, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(64);
+    let (midi_prod, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(1024);
+    if let Ok(mut g) = master.drums.midi_tx.lock() {
+        *g = Some(midi_prod);
+    }
+    let k = 1 + cfg.extra_channels.len();
     master.recording.store(false, Ordering::Release);
     let recorder = crate::recorder::Recorder::spawn(rec_cons, sr, master.recording.clone(), master.rec_dropped.clone());
 
@@ -515,12 +559,16 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        multi: (1..k).map(|_| vec![0.0; MAX_BLOCK]).collect(),
+        dry_r: vec![0.0; MAX_BLOCK],
+        kit: crate::drumkit::KitPlayer::new(sr as f32, master.drums.clone(), kit_cons, midi_cons),
+        mics: crate::drumkit::MicMixer::new(sr as f32, master.drums.clone()),
     };
 
     #[cfg(windows)]
     if is_ll(&cfg.host) {
-        let (in_prod, in_cons) = RingBuffer::<f32>::new(INPUT_RING);
-        let state = Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None });
+        let (in_prod, in_cons) = RingBuffer::<f32>::new(INPUT_RING * k);
+        let state = Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None, k });
         let st = crate::wasapi_ll::start(cfg, sr, in_prod, state, stats.clone())?;
         return Ok(Running {
             buffer: Some(st.period),
@@ -529,6 +577,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
             note: Some(st.note.clone()),
             _backend: Backend::Wasapi(st),
             cmds: cmd_prod,
+            kit_cmds: kit_prod,
             garbage: gb_cons,
             tuner: tu_cons,
             sample_rate: sr,
@@ -553,7 +602,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     };
     let in_conf = StreamConfig { channels: ic.channels, sample_rate: sr, buffer_size: buffer_for(&ic.buffer) };
     let out_conf = StreamConfig { channels: oc.channels, sample_rate: sr, buffer_size: buffer_for(&oc.buffer) };
-    let sel = cfg.input_channel.min(ic.channels as usize - 1);
+    let sels: Vec<usize> = std::iter::once(cfg.input_channel).chain(cfg.extra_channels.iter().copied()).map(|c| c.min(ic.channels as usize - 1)).collect();
 
     let err_stats = stats.clone();
     let on_err = move |e: cpal::Error| {
@@ -563,19 +612,19 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
 
     // Alguns drivers recusam buffer fixo: nesse caso tenta de novo com o padrão.
     let (mut in_conf, mut out_conf) = (in_conf, out_conf);
-    let (input, in_cons) = match open_input(&ind, ic.format, &in_conf, sel, on_err.clone()) {
+    let (input, in_cons) = match open_input(&ind, ic.format, &in_conf, &sels, on_err.clone()) {
         Ok(v) => v,
         Err(e) if matches!(in_conf.buffer_size, cpal::BufferSize::Fixed(_)) => {
             eprintln!("buffer fixo recusado na entrada ({e}); usando o padrão do driver");
             in_conf.buffer_size = cpal::BufferSize::Default;
-            open_input(&ind, ic.format, &in_conf, sel, on_err.clone()).context("abrindo a entrada")?
+            open_input(&ind, ic.format, &in_conf, &sels, on_err.clone()).context("abrindo a entrada")?
         }
         Err(e) => return Err(e).context("abrindo a entrada"),
     };
 
     // O estado da saída é entregue ao callback por uma fila depois que a stream
     // abre; assim uma tentativa que falha não perde a cadeia.
-    let mut state = Some(Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None }));
+    let mut state = Some(Box::new(OutState { engine, input: in_cons, primed: false, safety: cfg.safety, sr: sr as f32, rendered: 0, last_wake: None, k }));
     let (output, mut handoff) = match open_output(&outd, oc.format, &out_conf, on_err.clone()) {
         Ok(v) => v,
         Err(e) if matches!(out_conf.buffer_size, cpal::BufferSize::Fixed(_)) => {
@@ -594,6 +643,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         _backend: Backend::Cpal(input, output),
         note: None,
         cmds: cmd_prod,
+        kit_cmds: kit_prod,
         garbage: gb_cons,
         tuner: tu_cons,
         sample_rate: sr,
@@ -611,11 +661,11 @@ fn open_input(
     dev: &cpal::Device,
     fmt: SampleFormat,
     conf: &StreamConfig,
-    sel: usize,
+    sels: &[usize],
     on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
 ) -> Result<(cpal::Stream, Consumer<f32>)> {
-    let (prod, cons) = RingBuffer::<f32>::new(INPUT_RING);
-    Ok((build_input_any(dev, fmt, conf, sel, prod, on_err)?, cons))
+    let (prod, cons) = RingBuffer::<f32>::new(INPUT_RING * sels.len());
+    Ok((build_input_any(dev, fmt, conf, sels, prod, on_err)?, cons))
 }
 
 type Handoff = Producer<Box<OutState>>;
@@ -634,18 +684,18 @@ fn build_input_any(
     dev: &cpal::Device,
     fmt: SampleFormat,
     conf: &StreamConfig,
-    sel: usize,
+    sels: &[usize],
     prod: Producer<f32>,
     on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
 ) -> Result<cpal::Stream> {
     Ok(match fmt {
-        SampleFormat::F32 => build_input::<f32>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::I16 => build_input::<i16>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::I32 => build_input::<i32>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::U16 => build_input::<u16>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::F64 => build_input::<f64>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::I8 => build_input::<i8>(dev, conf, sel, prod, on_err)?,
-        SampleFormat::U8 => build_input::<u8>(dev, conf, sel, prod, on_err)?,
+        SampleFormat::F32 => build_input::<f32>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::I16 => build_input::<i16>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::I32 => build_input::<i32>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::U16 => build_input::<u16>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::F64 => build_input::<f64>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::I8 => build_input::<i8>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::U8 => build_input::<u8>(dev, conf, sels.to_vec(), prod, on_err)?,
         other => bail!("formato de entrada não suportado: {other:?}"),
     })
 }
@@ -653,7 +703,7 @@ fn build_input_any(
 fn build_input<T>(
     dev: &cpal::Device,
     conf: &StreamConfig,
-    sel: usize,
+    sels: Vec<usize>,
     mut prod: Producer<f32>,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream>
@@ -662,14 +712,16 @@ where
     f32: FromSample<T>,
 {
     let ch = conf.channels as usize;
+    let k = sels.len().max(1);
     Ok(dev.build_input_stream::<T, _, _>(
         *conf,
         move |data: &[T], _| {
             let frames = data.len() / ch;
-            let n = frames.min(prod.slots());
+            // Quadros inteiros: os canais escolhidos ficam intercalados na fila.
+            let n = frames.min(prod.slots() / k) * k;
             if let Ok(mut chunk) = prod.write_chunk_uninit(n) {
                 let (a, b) = chunk.as_mut_slices();
-                let mut it = data.chunks_exact(ch).map(|f| f32::from_sample(f[sel]));
+                let mut it = data.chunks_exact(ch).flat_map(|f| sels.iter().map(move |&c| f32::from_sample(f[c])));
                 for slot in a.iter_mut().chain(b.iter_mut()) {
                     slot.write(it.next().unwrap_or(0.0));
                 }
@@ -690,6 +742,8 @@ pub(crate) struct OutState {
     sr: f32,
     rendered: u64,
     last_wake: Option<Instant>,
+    /// Canais intercalados na fila de entrada.
+    k: usize,
 }
 
 impl OutState {
@@ -716,7 +770,8 @@ impl OutState {
         self.last_wake = Some(t0);
         self.engine.apply_cmds();
 
-        let avail = self.input.slots();
+        let k = self.k.max(1);
+        let avail = self.input.slots() / k;
         if !self.primed {
             if avail >= frames + self.safety {
                 self.primed = true;
@@ -731,7 +786,7 @@ impl OutState {
         // para a latência não crescer.
         let limit = frames + self.safety + frames.max(256);
         if avail > limit {
-            if let Ok(c) = self.input.read_chunk(avail - frames - self.safety) {
+            if let Ok(c) = self.input.read_chunk((avail - frames - self.safety) * k) {
                 c.commit_all();
             }
         }
@@ -739,15 +794,30 @@ impl OutState {
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(MAX_BLOCK);
-            let got = self.input.slots().min(n);
-            if let Ok(c) = self.input.read_chunk(got) {
+            let got = (self.input.slots() / k).min(n);
+            if let Ok(c) = self.input.read_chunk(got * k) {
                 let (a, b) = c.as_slices();
-                self.engine.l[..a.len()].copy_from_slice(a);
-                self.engine.l[a.len()..a.len() + b.len()].copy_from_slice(b);
+                if k == 1 {
+                    self.engine.l[..a.len()].copy_from_slice(a);
+                    self.engine.l[a.len()..a.len() + b.len()].copy_from_slice(b);
+                } else {
+                    // Separa os canais: o primeiro em `l`, os outros em `multi`.
+                    for (j, v) in a.iter().chain(b.iter()).enumerate() {
+                        let (f, c) = (j / k, j % k);
+                        if c == 0 {
+                            self.engine.l[f] = *v;
+                        } else {
+                            self.engine.multi[c - 1][f] = *v;
+                        }
+                    }
+                }
                 c.commit_all();
             }
             if got < n {
                 self.engine.l[got..n].fill(0.0);
+                for m in self.engine.multi.iter_mut() {
+                    m[got..n].fill(0.0);
+                }
                 stats.diag.bump(&stats.diag.in_short);
                 self.primed = false;
             }
@@ -833,6 +903,8 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
     let (gb_prod, _gc) = RingBuffer::<Slot>::new(4);
     let (tu_prod, _tc) = RingBuffer::<f32>::new(4);
     let (rec_prod, _rc) = RingBuffer::<f32>::new(4);
+    let (_kp, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(4);
+    let (_mp, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(4);
     let stats = Arc::new(Stats::default());
     let mut e = Engine {
         slots,
@@ -854,6 +926,10 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        multi: Vec::new(),
+        dry_r: vec![0.0; MAX_BLOCK],
+        kit: crate::drumkit::KitPlayer::new(48000.0, master.drums.clone(), kit_cons, midi_cons),
+        mics: crate::drumkit::MicMixer::new(48000.0, master.drums.clone()),
     };
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();
