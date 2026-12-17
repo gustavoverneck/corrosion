@@ -286,7 +286,11 @@ impl App {
     }
 
     pub(crate) fn fail(&mut self, text: impl Into<String>) {
-        self.error = Some(text.into());
+        let text = text.into();
+        if crate::platform::ANDROID {
+            crate::platform::log(&format!("erro: {text}"));
+        }
+        self.error = Some(text);
     }
 
     // ------------------------------------------------------------ áudio
@@ -332,6 +336,7 @@ impl App {
                 self.tuner = Tuner::new(r.sample_rate as f32);
                 self.tuner.ref_hz = self.settings.tuner_ref;
                 self.status = tr("Tocando.").into();
+                crate::platform::log(&format!("áudio ligado: {} | {} → {} | {} Hz, buffer {:?}", self.cfg.host, self.cfg.input, self.cfg.output, r.sample_rate, r.buffer));
                 self.running = Some(r);
                 self.sync_drums();
                 if !problems.is_empty() {

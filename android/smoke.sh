@@ -13,7 +13,7 @@ shot() {
     adb exec-out screencap -p > "out/$1.png"
     convert "out/$1.png" -resize '1400x1400>' -quality 72 "out/$1.jpg"
     echo "=====TELA $1 INICIO====="
-    base64 -w 0 "out/$1.jpg"; echo
+    base64 -w 900 "out/$1.jpg"
     echo "=====TELA $1 FIM====="
 }
 sleep 25
@@ -29,4 +29,4 @@ sleep 8
 shot ligado
 if adb shell pidof $pkg >/dev/null; then echo "APP RODANDO"; else echo "APP FECHOU"; fi
 echo "=====LOGCAT====="
-adb logcat -d | grep -iE "corrosion|aaudio|AudioStream|egui|winit|FATAL|panic|DEBUG  :|libc  " | tail -200
+adb logcat -d | grep -iE "corrosion|aaudio|AudioStream|AudioFlinger|egui|winit|FATAL|panic|DEBUG  :|EGL|GLES|Surface" | grep -v "Access denied finding" | tail -250

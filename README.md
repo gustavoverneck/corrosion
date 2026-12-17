@@ -4,7 +4,9 @@
 
 Pedaleira, amplificador e pequeno estúdio em tempo real, escrito em Rust: você liga a **guitarra**, o **baixo**, o **microfone**, o **sax** ou a **bateria** (eletrônica por MIDI ou acústica com vários microfones) na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**. Dá para **gravar** direto no app, em WAV, FLAC ou MP3.
 
-## Download (Windows)
+## Download
+
+### Windows
 
 Baixe o `.exe` na página [Releases](../../releases):
 
@@ -12,6 +14,15 @@ Baixe o `.exe` na página [Releases](../../releases):
 - **`corrosion-windows-asio.exe`**: igual, mais o suporte a drivers ASIO, para quem prefere usá-los.
 
 É só executar, não precisa instalar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado: clique em "Mais informações" → "Executar assim mesmo".
+
+### Android (celular e tablet)
+
+Baixe o **`corrosion-android.apk`** na mesma página, no próprio aparelho, e abra o arquivo. O Android pede para permitir a instalação de apps desta fonte (o navegador ou o gerenciador de arquivos): permita e confirme. Precisa de Android 8 ou mais novo, 64 bits.
+
+- **Entrada**: microfone do aparelho, adaptador tipo iRig (no conector de fone ou USB-C) ou placa de som USB (pelo cabo OTG). Escolha em Configurações > Áudio.
+- **Use fone de ouvido** com o microfone do aparelho: no alto-falante, o som volta para o microfone e microfona.
+- **Arquivos**: o app tem um navegador de arquivos próprio. Para abrir amps NAM e IRs baixados pelo navegador (pasta Download), libere o acesso a todos os arquivos quando ele pedir. As gravações vão para Música/Corrosion e os presets para Documentos/Corrosion/Presets.
+- Ainda não tem no Android: plugins VST3, gravação em MP3, bateria eletrônica por USB-MIDI, vários microfones ao mesmo tempo e atualização dentro do app (as versões novas saem na página de releases).
 
 ## Formatos que ele lê
 
@@ -55,6 +66,20 @@ cargo build --release --features jack           # JACK / PipeWire-JACK (recomend
 ```
 
 Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver JACK.
+
+### Android
+
+Precisa do SDK e do NDK do Android e do [cargo-ndk](https://github.com/bbqsrc/cargo-ndk). Não usa Gradle: o script monta o APK com as ferramentas do SDK.
+
+```bash
+rustup target add aarch64-linux-android
+cargo install cargo-ndk
+cargo ndk -t arm64-v8a -P 26 rustc --lib --release --crate-type cdylib
+ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/<versão> android/build-apk.sh
+adb install dist/corrosion-android.apk
+```
+
+Sem `KEYSTORE`/`KEYSTORE_PASSWORD`, o APK é assinado com uma chave de teste descartável. Os erros do app aparecem em `adb logcat -s Corrosion`.
 
 ## Como usar
 
@@ -228,6 +253,8 @@ src/params.rs        parâmetros atômicos
 Testes: `cargo test --release`.
 
 ## Limitações atuais
+
+- No **Android**, a interface ainda é a mesma do PC, reduzida para caber na tela: funciona bem no tablet e fica pequena no celular. Uma versão pensada para toque vem nas próximas versões.
 
 - A **janela gráfica dos plugins VST3** ainda não abre: os parâmetros aparecem como controles deslizantes no bloco. Os valores alterados são salvos no preset.
 - O NAM **não é reamostrado**: se a placa estiver em 44,1 kHz e o modelo for de 48 kHz, aparece um aviso. Deixe a placa em 48 kHz.

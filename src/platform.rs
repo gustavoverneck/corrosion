@@ -90,6 +90,22 @@ pub fn soft_keyboard(wanted: bool) {
     let _ = wanted;
 }
 
+/// Linha no log do sistema (Android: logcat, etiqueta "Corrosion"; desktop: stderr).
+pub fn log(msg: &str) {
+    #[cfg(target_os = "android")]
+    {
+        extern "C" {
+            fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+        }
+        if let Ok(text) = std::ffi::CString::new(msg.replace('\0', " ")) {
+            // 4 = INFO
+            unsafe { __android_log_write(4, c"Corrosion".as_ptr(), text.as_ptr()) };
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    eprintln!("{msg}");
+}
+
 // ------------------------------------------------------------------ permissões
 
 pub const PERM_MIC: &str = "android.permission.RECORD_AUDIO";

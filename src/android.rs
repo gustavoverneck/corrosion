@@ -24,6 +24,7 @@ fn android_main(app: AndroidApp) {
     std::panic::set_hook(Box::new(|info| {
         log_line(&format!("pânico: {info}"));
     }));
+    crate::platform::log(&format!("Corrosion {} iniciando (Android SDK {})", env!("CARGO_PKG_VERSION"), AndroidApp::sdk_version()));
     crate::platform::set_app_dirs(app.internal_data_path(), app.external_data_path());
     let _ = APP.set(app.clone());
     // Tela acesa enquanto o app está aberto: ninguém quer o celular apagando no meio da música.
@@ -38,6 +39,7 @@ fn android_main(app: AndroidApp) {
         "Corrosion",
         opts,
         Box::new(|cc| {
+            crate::platform::log("janela pronta, montando a interface");
             crate::theme::install(&cc.egui_ctx);
             Ok(Box::new(crate::gui::App::new(None)))
         }),

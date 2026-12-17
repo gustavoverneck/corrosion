@@ -2,6 +2,14 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.11.0
+
+- **Corrosion para Android** (celular e tablet, Android 8 ou mais novo, 64 bits): baixe o `corrosion-android.apk` nesta página e abra no aparelho. Esta primeira versão traz a pedaleira completa (amps NAM, IRs e efeitos nativos), ritmo, metrônomo, looper, gravação em WAV e FLAC e a bateria tocada pela tela e pelo ritmo.
+  - Entrada pelo microfone do aparelho, adaptador tipo iRig ou placa de som USB, com o áudio de baixa latência do Android (AAudio).
+  - Para abrir amps e IRs baixados de outros apps, o Corrosion pede acesso aos arquivos; sem isso, copie-os para a pasta do app pelo cabo USB.
+  - Ainda não tem no Android: plugins VST3, gravação em MP3, bateria eletrônica por USB-MIDI, vários microfones ao mesmo tempo e atualização dentro do app (baixe a versão nova por esta página).
+- No PC, nada muda no uso: a escolha de arquivos e pastas passou a usar um caminho comum às duas versões.
+
 ## v0.10.0
 
 - Nova aba **Bateria**, com dois modos:
