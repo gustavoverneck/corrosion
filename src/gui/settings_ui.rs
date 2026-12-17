@@ -418,7 +418,7 @@ impl App {
         r += &format!("\n{}\n", tr("Falhas audíveis"));
         r += &format!("  {}: {}\n", tr("faltou som da entrada"), g(&d.in_short));
         r += &format!("  {}: {}\n", tr("saída ficou sem dados"), g(&d.out_dry));
-        r += &format!("  {}: {}\n", tr("Windows perdeu dados da captura"), g(&d.cap_discont));
+        r += &format!("  {}: {}\n", tr("O sistema perdeu dados de áudio (xrun)"), g(&d.cap_discont));
         r += &format!("\n{}\n", tr("Eventos que não são falhas"));
         r += &format!("  {}: {}\n", tr("fila de saída zerou, mas foi reabastecida a tempo"), g(&d.out_low));
         r += &format!("  {}: {} / {}\n", tr("correções de relógio (descartes / complementos)"), g(&d.resync_drop), g(&d.resync_insert));

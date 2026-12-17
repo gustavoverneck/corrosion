@@ -11,10 +11,8 @@ adb logcat -c
 adb shell am start -W -n $pkg/android.app.NativeActivity
 shot() {
     adb exec-out screencap -p > "out/$1.png"
-    ls -la "out/$1.png"
-    ffmpeg -loglevel error -y -i "out/$1.png" -vf "scale='min(1400,iw)':-2" -q:v 6 "out/$1.jpg"
     echo "=====TELA $1 INICIO====="
-    base64 -w 900 "out/$1.jpg"
+    base64 -w 900 "out/$1.png"
     echo "=====TELA $1 FIM====="
 }
 sleep 25

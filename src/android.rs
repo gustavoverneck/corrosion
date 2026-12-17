@@ -24,6 +24,8 @@ fn android_main(app: AndroidApp) {
     std::panic::set_hook(Box::new(|info| {
         log_line(&format!("pânico: {info}"));
     }));
+    // Avisos do eframe/winit/glutin também vão para o logcat.
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Warn).with_tag("Corrosion"));
     crate::platform::log(&format!("Corrosion {} iniciando (Android SDK {})", env!("CARGO_PKG_VERSION"), AndroidApp::sdk_version()));
     crate::platform::set_app_dirs(app.internal_data_path(), app.external_data_path());
     let _ = APP.set(app.clone());

@@ -502,7 +502,11 @@ impl App {
             self.graveyard.retain_mut(|c| !c.service_teardown());
         }
         if self.stats.stream_error.swap(false, Ordering::Relaxed) {
-            self.fail(tr("A placa de som parou de responder (desconectada?). Clique em Ligar de novo."));
+            self.fail(tr("A placa de som parou de responder (desconectada?). Ligue o áudio de novo."));
+        }
+        if self.stats.realtime_denied.swap(false, Ordering::Relaxed) {
+            crate::platform::log("modo de baixa latência recusado pelo sistema");
+            self.notify(tr("O sistema não liberou o modo de baixa latência: o som funciona, com um pouco mais de atraso."), None);
         }
         self.master.tuner.store(self.show_tuner && self.running.is_some(), Ordering::Relaxed);
 

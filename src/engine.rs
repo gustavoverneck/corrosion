@@ -78,6 +78,8 @@ pub struct Stats {
     pub cpu: AtomicF32Default,
     pub limit_gain: AtomicF32Default,
     pub stream_error: AtomicBool,
+    /// O sistema recusou o modo de áudio de baixa latência (o som continua).
+    pub realtime_denied: AtomicBool,
     pub callback_frames: AtomicU32,
     pub diag: Diag,
 }
@@ -92,7 +94,7 @@ pub struct Diag {
     pub out_dry: AtomicU32,
     /// A fila de saída chegou a zero mas foi reabastecida a tempo (não é falha audível).
     pub out_low: AtomicU32,
-    /// O Windows avisou que a captura perdeu dados (descontinuidade).
+    /// O sistema avisou que perdeu dados (descontinuidade na captura do Windows, xrun do AAudio/ALSA).
     pub cap_discont: AtomicU32,
     /// Correções de diferença de relógio entre placas (descarte ou complemento).
     pub resync_drop: AtomicU32,
@@ -628,9 +630,15 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     let sels: Vec<usize> = std::iter::once(cfg.input_channel).chain(cfg.extra_channels.iter().copied()).map(|c| c.min(ic.channels as usize - 1)).collect();
 
     let err_stats = stats.clone();
-    let on_err = move |e: cpal::Error| {
-        eprintln!("erro na stream de áudio: {e}");
-        err_stats.stream_error.store(true, Ordering::Relaxed);
+    let on_err = move |e: cpal::Error| match e.kind() {
+        // Avisos: o som continua.
+        cpal::ErrorKind::Xrun => err_stats.diag.bump(&err_stats.diag.cap_discont),
+        cpal::ErrorKind::RealtimeDenied => err_stats.realtime_denied.store(true, Ordering::Relaxed),
+        cpal::ErrorKind::DeviceChanged => {}
+        _ => {
+            eprintln!("erro na stream de áudio: {e}");
+            err_stats.stream_error.store(true, Ordering::Relaxed);
+        }
     };
 
     // Alguns drivers recusam buffer fixo: nesse caso tenta de novo com o padrão.
