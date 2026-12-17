@@ -2,7 +2,7 @@
 //! ritmo personalizado.
 
 use super::{clock, App};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_drum, trf};
 use crate::recorder::{Format, WavBits};
 use crate::rhythm::*;
 use crate::theme::*;
@@ -389,7 +389,7 @@ impl App {
             }
             for inst in 0..NUM_INST {
                 let (row, _) = ui.allocate_exact_size(vec2(width, cell + 2.0), Sense::hover());
-                ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, tr(INST_NAMES[inst]), FontId::proportional(14.0), INK);
+                ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, tr_drum(INST_NAMES[inst]), FontId::proportional(14.0), INK);
                 for s in 0..steps {
                     let x = row.left() + label_w + s as f32 * (cell + 2.0) + (s / spb) as f32 * beat_gap;
                     let r = Rect::from_min_size(pos2(x, row.top() + 1.0), vec2(cell, cell));

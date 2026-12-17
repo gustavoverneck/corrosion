@@ -30,7 +30,7 @@ pub(crate) const SHORTCUTS: [(&str, &str); 14] = [
     ("Delete", "Remover o pedal selecionado"),
     ("Ctrl + setas", "Mover o pedal selecionado para a esquerda ou a direita"),
     ("Esc", "Tirar a seleção / fechar janelas"),
-    ("Ctrl + 1…4", "Trocar de instrumento"),
+    ("Ctrl + 1…5", "Trocar de instrumento"),
     ("Ctrl + S", "Salvar o preset"),
     ("Ctrl + O", "Abrir um preset"),
     ("Ctrl + ,", "Configurações"),

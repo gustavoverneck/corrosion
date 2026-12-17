@@ -321,7 +321,7 @@ impl Engine {
             peak_out = 0.0;
         }
         if recording {
-            let need = n * crate::recorder::FRAME;
+            let need = n * (crate::recorder::FRAME + self.multi.len());
             if let Ok(mut chunk) = self.rec.write_chunk_uninit(need) {
                 let (a, b) = chunk.as_mut_slices();
                 let mut it = a.iter_mut().chain(b.iter_mut());
@@ -329,6 +329,11 @@ impl Engine {
                     for v in [self.rec_raw[i], self.rec_wet[0][i], self.rec_wet[1][i], l[i], r[i]] {
                         if let Some(slot) = it.next() {
                             slot.write(v);
+                        }
+                    }
+                    for m in self.multi.iter() {
+                        if let Some(slot) = it.next() {
+                            slot.write(m[i]);
                         }
                     }
                 }
@@ -527,7 +532,8 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
     let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
-    let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING);
+    let extra = cfg.extra_channels.len();
+    let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING / crate::recorder::FRAME * (crate::recorder::FRAME + extra));
     let (kit_prod, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(64);
     let (midi_prod, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(1024);
     if let Ok(mut g) = master.drums.midi_tx.lock() {
@@ -535,7 +541,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     }
     let k = 1 + cfg.extra_channels.len();
     master.recording.store(false, Ordering::Release);
-    let recorder = crate::recorder::Recorder::spawn(rec_cons, sr, master.recording.clone(), master.rec_dropped.clone());
+    let recorder = crate::recorder::Recorder::spawn(rec_cons, sr, master.recording.clone(), master.rec_dropped.clone(), extra);
 
     let mut chain = Vec::with_capacity(128);
     chain.extend(slots);

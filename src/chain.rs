@@ -51,16 +51,18 @@ pub enum Instrument {
     Baixo,
     Voz,
     Sax,
+    Bateria,
 }
 
 impl Instrument {
-    pub const ALL: [Instrument; 4] = [Instrument::Guitarra, Instrument::Baixo, Instrument::Voz, Instrument::Sax];
+    pub const ALL: [Instrument; 5] = [Instrument::Guitarra, Instrument::Baixo, Instrument::Voz, Instrument::Sax, Instrument::Bateria];
     pub fn label(self) -> &'static str {
         match self {
             Instrument::Guitarra => "Guitarra",
             Instrument::Baixo => "Baixo",
             Instrument::Voz => "Voz",
             Instrument::Sax => "Sax",
+            Instrument::Bateria => "Bateria",
         }
     }
     /// Nome em minúsculas, para frases ("pedaleira da guitarra").
@@ -70,6 +72,7 @@ impl Instrument {
             Instrument::Baixo => "baixo",
             Instrument::Voz => "voz",
             Instrument::Sax => "sax",
+            Instrument::Bateria => "bateria",
         }
     }
     /// Captado por microfone (afeta a ordem do menu de efeitos e as dicas).
@@ -82,6 +85,7 @@ impl Instrument {
             Instrument::Baixo => Preset::bass(),
             Instrument::Voz => Preset::voice(),
             Instrument::Sax => Preset::sax(),
+            Instrument::Bateria => Preset::drums(),
         }
     }
 }
@@ -106,6 +110,9 @@ pub struct Preset {
     pub blocos: Vec<SlotSpec>,
     #[serde(default)]
     pub ritmo: Option<RhythmPreset>,
+    /// Kit e microfones da aba Bateria.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bateria: Option<crate::drumkit::DrumSetup>,
 }
 
 /// Ritmo, metrônomo, bateria e looper salvos no preset.
@@ -200,6 +207,7 @@ impl Default for Preset {
         let b = |e| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado: false, valores: vec![] };
         Self {
             ritmo: None,
+            bateria: None,
             instrumento: Instrument::Guitarra,
             canal_entrada: None,
             transposicao: 0,
@@ -229,6 +237,7 @@ impl Preset {
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
             ritmo: None,
+            bateria: None,
             blocos: vec![
                 b(BuiltinKind::MicPre, false, &[110.0, -2.0, 3.0, 0.0]),
                 b(BuiltinKind::Gate, false, &[-55.0, 150.0]),
@@ -254,6 +263,7 @@ impl Preset {
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
             ritmo: None,
+            bateria: None,
             blocos: vec![
                 b(BuiltinKind::Gate, false, &[-66.0, 120.0]),
                 b(BuiltinKind::Compressor, false, &[-26.0, 4.0, 12.0, 160.0, 5.0, 100.0]),
@@ -277,6 +287,7 @@ impl Preset {
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
             ritmo: None,
+            bateria: None,
             blocos: vec![
                 b(BuiltinKind::MicPre, false, &[90.0, -1.0, 2.5, 0.0]),
                 b(BuiltinKind::Gate, false, &[-54.0, 180.0]),
@@ -290,6 +301,26 @@ impl Preset {
         }
     }
 
+    /// Aba Bateria: kit por MIDI e, na pedaleira, os efeitos da mixagem.
+    pub fn drums() -> Self {
+        let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
+        Self {
+            nome: crate::i18n::tr("Bateria").into(),
+            instrumento: Instrument::Bateria,
+            canal_entrada: None,
+            transposicao: 0,
+            ganho_entrada_db: 0.0,
+            volume_saida_db: -3.0,
+            ritmo: None,
+            bateria: Some(crate::drumkit::DrumSetup::default()),
+            blocos: vec![
+                b(BuiltinKind::Compressor, false, &[-18.0, 2.5, 20.0, 150.0, 2.0, 60.0]),
+                b(BuiltinKind::Eq, true, &[]),
+                b(BuiltinKind::Reverb, false, &[35.0, 50.0, 10.0, 100.0, 0.0, 0.0]),
+            ],
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let txt = std::fs::read_to_string(path).with_context(|| format!("lendo {}", path.display()))?;
         let mut p: Preset = serde_json::from_str(&txt).with_context(|| format!("preset inválido: {}", path.display()))?;
@@ -299,6 +330,15 @@ impl Preset {
             if let SlotKind::Nam { arquivo } | SlotKind::Ir { arquivo } | SlotKind::Vst3 { arquivo, .. } = &mut b.kind {
                 if arquivo.is_relative() {
                     *arquivo = base.join(&*arquivo);
+                }
+            }
+        }
+        if let Some(d) = &mut p.bateria {
+            for peca in &mut d.pecas {
+                if let crate::drumkit::PieceSource::Arquivo { arquivo } = &mut peca.fonte {
+                    if arquivo.is_relative() {
+                        *arquivo = base.join(&*arquivo);
+                    }
                 }
             }
         }

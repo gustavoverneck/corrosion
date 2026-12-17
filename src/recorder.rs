@@ -17,7 +17,8 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Valores por quadro na fila: direto, instrumento L/R, mix L/R.
+/// Valores por quadro na fila: direto, instrumento L/R, mix L/R e, na bateria
+/// microfonada, mais um valor por microfone extra.
 pub const FRAME: usize = 5;
 /// ~5 s de folga a 48 kHz: a thread de gravação pode atrasar sem perder áudio.
 pub const RING: usize = 1 << 20;
@@ -131,17 +132,8 @@ impl RecSettings {
 enum Src {
     Mix,
     Instrument,
-    Direct,
-}
-
-impl Src {
-    fn suffix(self) -> &'static str {
-        match self {
-            Src::Mix => "mix",
-            Src::Instrument => "instrumento",
-            Src::Direct => "direto",
-        }
-    }
+    /// Canal cru da placa (0 = o principal; os outros, microfones extras).
+    Direct(usize),
 }
 
 /// O que a interface lê para mostrar o andamento.
@@ -178,7 +170,7 @@ pub enum Event {
 }
 
 enum Msg {
-    Start { settings: RecSettings, folder: PathBuf, base: String },
+    Start { settings: RecSettings, folder: PathBuf, base: String, tracks: Vec<String> },
     Stop,
     Quit,
 }
@@ -188,30 +180,35 @@ pub struct Recorder {
     events: Receiver<Event>,
     pub status: Arc<RecStatus>,
     pub sample_rate: u32,
+    /// Canais crus capturados (1 + microfones extras).
+    pub inputs: usize,
 }
 
 impl Recorder {
     /// `flag` é lido pela thread de áudio: só copia amostras com ele ligado.
-    pub fn spawn(cons: Consumer<f32>, sr: u32, flag: Arc<AtomicBool>, dropped: Arc<AtomicU32>) -> Self {
+    /// `extra` = canais de entrada além do principal.
+    pub fn spawn(cons: Consumer<f32>, sr: u32, flag: Arc<AtomicBool>, dropped: Arc<AtomicU32>, extra: usize) -> Self {
         let (tx, rx) = channel();
         let (etx, events) = channel();
         let status = Arc::new(RecStatus::default());
         let st = status.clone();
         std::thread::Builder::new()
             .name("gravação".into())
-            .spawn(move || writer_thread(cons, rx, etx, st, sr, flag, dropped))
+            .spawn(move || writer_thread(cons, rx, etx, st, sr, flag, dropped, FRAME + extra))
             .expect("thread de gravação");
-        Self { tx, events, status, sample_rate: sr }
+        Self { tx, events, status, sample_rate: sr, inputs: 1 + extra }
     }
 
-    pub fn start(&self, settings: &RecSettings, folder: &Path, base: &str) -> Result<()> {
+    /// `tracks`: nomes dos canais crus (microfones), para gravar um arquivo por
+    /// canal. Vazio = um arquivo só com o canal principal.
+    pub fn start(&self, settings: &RecSettings, folder: &Path, base: &str, tracks: &[String]) -> Result<()> {
         let s = settings.sources;
         if !(s.mix || s.instrument || s.direct) {
             return Err(anyhow!("Escolha pelo menos uma fonte para gravar."));
         }
         std::fs::create_dir_all(folder).with_context(|| format!("criando a pasta {}", folder.display()))?;
         self.tx
-            .send(Msg::Start { settings: settings.clone(), folder: folder.to_path_buf(), base: base.to_string() })
+            .send(Msg::Start { settings: settings.clone(), folder: folder.to_path_buf(), base: base.to_string(), tracks: tracks.iter().take(self.inputs).cloned().collect() })
             .map_err(|_| anyhow!("a gravação parou de responder"))
     }
 
@@ -251,6 +248,7 @@ fn writer_thread(
     sr: u32,
     flag: Arc<AtomicBool>,
     dropped: Arc<AtomicU32>,
+    frame: usize,
 ) {
     let mut take: Option<Take> = None;
     let mut quit = false;
@@ -261,14 +259,14 @@ fn writer_thread(
             Err(RecvTimeoutError::Disconnected) => Some(Msg::Quit),
         };
         // Descarrega a fila sempre (fora da gravação, só descarta).
-        drain(&mut cons, &mut take, &status);
+        drain(&mut cons, &mut take, &status, frame);
         status.dropped.store(dropped.load(Ordering::Relaxed), Ordering::Relaxed);
         match msg {
-            Some(Msg::Start { settings, folder, base }) => {
+            Some(Msg::Start { settings, folder, base, tracks }) => {
                 if take.is_some() {
                     continue;
                 }
-                match open_take(&settings, &folder, &base, sr) {
+                match open_take(&settings, &folder, &base, sr, &tracks) {
                     Ok(t) => {
                         status.frames.store(0, Ordering::Relaxed);
                         status.bytes.store(0, Ordering::Relaxed);
@@ -290,7 +288,7 @@ fn writer_thread(
                     flag.store(false, Ordering::Release);
                     // O que a thread de áudio já colocou na fila ainda entra no arquivo.
                     std::thread::sleep(Duration::from_millis(30));
-                    drain(&mut cons, &mut take, &status);
+                    drain(&mut cons, &mut take, &status, frame);
                     status.recording.store(false, Ordering::Relaxed);
                     let t = take.take().unwrap();
                     status.converting.store(true, Ordering::Relaxed);
@@ -310,25 +308,41 @@ fn writer_thread(
     }
 }
 
-fn open_take(settings: &RecSettings, folder: &Path, base: &str, sr: u32) -> Result<Take> {
-    let mut srcs = Vec::new();
+fn open_take(settings: &RecSettings, folder: &Path, base: &str, sr: u32, tracks: &[String]) -> Result<Take> {
+    let mut srcs: Vec<(Src, String)> = Vec::new();
     if settings.sources.mix {
-        srcs.push(Src::Mix);
+        srcs.push((Src::Mix, "mix".into()));
     }
     if settings.sources.instrument {
-        srcs.push(Src::Instrument);
+        srcs.push((Src::Instrument, "instrumento".into()));
     }
     if settings.sources.direct {
-        srcs.push(Src::Direct);
+        if tracks.len() > 1 {
+            // Multipista: um arquivo por microfone, com o nome dele.
+            for (i, name) in tracks.iter().enumerate() {
+                let clean: String = name.chars().map(|c| if c.is_alphanumeric() || " _-.".contains(c) { c } else { '_' }).collect();
+                srcs.push((Src::Direct(i), format!("{:02} {}", i + 1, clean.trim())));
+            }
+        } else {
+            srcs.push((Src::Direct(0), "direto".into()));
+        }
     }
     let channels = if settings.mono { 1 } else { 2 };
     let several = srcs.len() > 1;
+    // Multipista vai para uma pasta própria da tomada.
+    let folder = if tracks.len() > 1 && settings.sources.direct {
+        let d = unique(folder.join(base));
+        std::fs::create_dir_all(&d).with_context(|| format!("criando {}", d.display()))?;
+        d
+    } else {
+        folder.to_path_buf()
+    };
     let mut files = Vec::new();
     let mut finals = Vec::new();
-    for src in srcs {
-        let stem = if several { format!("{base} - {}", src.suffix()) } else { base.to_string() };
+    for (src, suffix) in srcs {
+        let stem = if several { format!("{base} - {suffix}") } else { base.to_string() };
         let final_path = unique(folder.join(format!("{stem}.{}", settings.format.ext())));
-        let ch = if src == Src::Direct { 1 } else { channels };
+        let ch = if matches!(src, Src::Direct(_)) { 1 } else { channels };
         let (path, spec) = if settings.format == Format::Wav {
             let (bits, fmt) = match settings.wav_bits {
                 WavBits::I16 => (16, hound::SampleFormat::Int),
@@ -364,8 +378,8 @@ fn unique(p: PathBuf) -> PathBuf {
     unreachable!()
 }
 
-fn drain(cons: &mut Consumer<f32>, take: &mut Option<Take>, status: &RecStatus) {
-    let avail = cons.slots() / FRAME * FRAME;
+fn drain(cons: &mut Consumer<f32>, take: &mut Option<Take>, status: &RecStatus, frame: usize) {
+    let avail = cons.slots() / frame * frame;
     if avail == 0 {
         return;
     }
@@ -377,17 +391,27 @@ fn drain(cons: &mut Consumer<f32>, take: &mut Option<Take>, status: &RecStatus) 
         let mut it = a.iter().chain(b.iter()).copied();
         let mono = t.channels == 1;
         let mut failed = None;
-        while let (Some(d), Some(il), Some(ir), Some(ml), Some(mr)) = (it.next(), it.next(), it.next(), it.next(), it.next()) {
+        let mut f = [0.0f32; FRAME + 16];
+        'frames: loop {
+            for v in f.iter_mut().take(frame) {
+                match it.next() {
+                    Some(x) => *v = x,
+                    None => break 'frames,
+                }
+            }
+            let (d, il, ir, ml, mr) = (f[0], f[1], f[2], f[3], f[4]);
             frames += 1;
             peak = peak.max(ml.abs()).max(mr.abs());
             for (src, _, w) in t.files.iter_mut() {
                 let (l, r) = match src {
                     Src::Mix => (ml, mr),
                     Src::Instrument => (il, ir),
-                    Src::Direct => (d, d),
+                    Src::Direct(_) => (d, d),
                 };
-                let res = if *src == Src::Direct {
-                    write_sample(w, &t.settings, d)
+                let res = if let Src::Direct(c) = *src {
+                    // Canal 0 = o principal; os extras vêm depois dos 5 valores fixos.
+                    let v = if c == 0 { d } else { f.get(FRAME + c - 1).copied().unwrap_or(0.0) };
+                    write_sample(w, &t.settings, v)
                 } else if mono {
                     write_sample(w, &t.settings, 0.5 * (l + r))
                 } else {
@@ -550,8 +574,8 @@ mod tests {
     fn record(settings: RecSettings, dir: &Path) -> Vec<PathBuf> {
         let (mut prod, cons) = RingBuffer::<f32>::new(RING);
         let flag = Arc::new(AtomicBool::new(false));
-        let rec = Recorder::spawn(cons, 48000, flag.clone(), Arc::new(AtomicU32::new(0)));
-        rec.start(&settings, dir, "teste").unwrap();
+        let rec = Recorder::spawn(cons, 48000, flag.clone(), Arc::new(AtomicU32::new(0)), 0);
+        rec.start(&settings, dir, "teste", &[]).unwrap();
         while !flag.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -596,6 +620,45 @@ mod tests {
         assert!((peak - 0.5).abs() < 0.01, "pico {peak}");
         let (mix, _) = crate::chain::read_wav(files.iter().find(|p| p.to_string_lossy().contains("mix")).unwrap()).unwrap();
         assert_eq!(mix.len(), 2, "mix é estéreo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn records_one_file_per_microphone() {
+        let dir = tmpdir("multi");
+        let (mut prod, cons) = RingBuffer::<f32>::new(RING);
+        let flag = Arc::new(AtomicBool::new(false));
+        let rec = Recorder::spawn(cons, 48000, flag.clone(), Arc::new(AtomicU32::new(0)), 2);
+        let s = RecSettings { sources: Sources { mix: false, instrument: false, direct: true }, ..Default::default() };
+        rec.start(&s, &dir, "bateria", &["Bumbo".into(), "Caixa".into(), "Over/head".into()]).unwrap();
+        while !flag.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // canal principal = 0.1, extras = 0.2 e 0.3
+        for _ in 0..4800 {
+            while prod.slots() < FRAME + 2 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            for v in [0.1, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3] {
+                prod.push(v).unwrap();
+            }
+        }
+        rec.stop();
+        let files = loop {
+            match rec.poll() {
+                Some(Event::Saved(p)) => break p,
+                Some(Event::Failed(e)) => panic!("{e}"),
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        assert_eq!(files.len(), 3);
+        for (f, want) in files.iter().zip([0.1f32, 0.2, 0.3]) {
+            let (c, _) = crate::chain::read_wav(f).unwrap();
+            assert_eq!(c[0].len(), 4800, "{f:?}");
+            assert!((c[0][100] - want).abs() < 1e-3, "{f:?}: {} (queria {want})", c[0][100]);
+        }
+        assert!(files[2].to_string_lossy().contains("03 Over_head"), "{:?}", files[2]);
+        assert!(files[0].parent().unwrap().ends_with("bateria"), "multipista vai para uma pasta própria");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

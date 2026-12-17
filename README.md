@@ -2,7 +2,7 @@
 
 ![Interface do Corrosion](docs/interface.png)
 
-Pedaleira, amplificador e pequeno estúdio em tempo real, escrito em Rust: você liga a **guitarra**, o **baixo**, o **microfone** ou o **sax** na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**. Dá para **gravar** direto no app, em WAV, FLAC ou MP3.
+Pedaleira, amplificador e pequeno estúdio em tempo real, escrito em Rust: você liga a **guitarra**, o **baixo**, o **microfone**, o **sax** ou a **bateria** (eletrônica por MIDI ou acústica com vários microfones) na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**. Dá para **gravar** direto no app, em WAV, FLAC ou MP3.
 
 ## Download (Windows)
 
@@ -59,7 +59,7 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 ## Como usar
 
 1. Abra **Configurações** (canto superior direito, ou Ctrl+,) e vá em **Áudio**: escolha driver, entrada, o **canal onde o instrumento está ligado**, saída, taxa (**48000 Hz**, a taxa da maioria dos `.nam`) e buffer (comece com 128; desça para 64 ou 32 se o PC aguentar). Clique em **Aplicar**. A placa fica salva para as próximas vezes.
-2. Escolha a aba do instrumento (**Guitarra**, **Baixo**, **Voz** ou **Sax**) e clique em **Ligar**.
+2. Escolha a aba do instrumento (**Guitarra**, **Baixo**, **Voz**, **Sax** ou **Bateria**) e clique em **Ligar**.
 3. A cadeia aparece como uma **pedaleira**: o sinal vai da Entrada, à esquerda, até a Saída, à direita. Use **Adicionar** para colocar um efeito: os sugeridos para o instrumento aparecem primeiro, e também dá para carregar um amp NAM, uma caixa por IR ou um plugin VST3.
 4. Gire os knobs arrastando para cima ou para baixo, ou com a roda do mouse. **Shift** dá ajuste fino e **duplo clique** volta ao valor padrão. O footswitch liga e desliga o pedal. **Arraste um pedal** para mudar a ordem.
 5. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, com dicas e leituras ao vivo (redução de ganho do compressor, nota corrigida pelo autotune).
@@ -96,12 +96,30 @@ Cada instrumento tem a sua pedaleira, o seu canal de entrada e o seu ganho. Ao t
 
 Todos os efeitos aparecem em todas as abas (em **Outros efeitos**, quando não são os sugeridos).
 
+### Bateria
+
+A aba **Bateria** tem dois modos, escolhidos no topo da aba.
+
+**Bateria eletrônica / MIDI.** Ligue a bateria eletrônica, um pad controller ou um teclado por USB (ou interface MIDI) e escolha o aparelho em **Entrada MIDI**. A tela mostra 14 pads, um por peça: bumbo, caixa, aro, palmas, chimbal fechado, chimbal no pedal, chimbal aberto, tom 1, tom 2, surdo, condução, cúpula, prato 1 e prato 2. Os pads piscam quando a peça toca e também tocam com um clique (Shift + clique toca fraco), útil para testar sem a bateria.
+
+Clique num pad para editar a peça:
+
+- **Som**: qualquer instrumento de qualquer kit do Corrosion (Acústica, Vassourinha, Vintage, Eletrônica), um **.wav seu** ou nenhum. Dá para misturar, por exemplo bumbo do Vintage com caixa da Acústica.
+- **Volume**, **afinação** (em semitons, com décimos) e **pan**.
+- **Notas MIDI**: o mapa já vem no padrão General MIDI, usado pelas baterias Roland, Alesis e Yamaha, inclusive aros e bordas. Para mudar, clique em **Aprender nota** e bata no pad, ou escolha a nota na lista.
+
+Opções do kit inteiro: trocar o kit de todas as peças de uma vez, restaurar o mapa General MIDI, **resposta à força** (leve, normal ou firme) e **pedal do chimbal invertido** para módulos que mandam o pedal ao contrário. O pedal do chimbal (CC4) funciona como num chimbal de verdade: fechado, a nota do chimbal aberto vira fechado; meio aberto, o som aberto fica curto; e fechar o pedal abafa o chimbal que estava soando. Segurar o prato (aftertouch) abafa o prato.
+
+**Bateria microfonada.** Cada microfone vira um canal de uma mesa, numa entrada da placa: nome, entrada, gate (corta o vazamento), equalizador, compressor, ganho, pan, medidor, mudo e solo. A mesa começa com uma microfonação típica de 8 canais (bumbo, caixa, chimbal, 3 tons e 2 overheads) e vai até 16. Microfones em entradas que a placa não tem ficam em silêncio, e a tela avisa.
+
+Nos dois modos, **Efeitos da mixagem** mostra a pedaleira da bateria (compressor, equalizador e reverb na mixagem toda). Ritmo, looper e gravação funcionam igual às outras abas.
+
 ### Gravação
 
 O cartão **Gravação**, no painel de baixo, grava o que você está tocando (tecla **R**). O resumo embaixo do botão (por exemplo "WAV 24 bits · estéreo · tudo") abre as opções rápidas:
 
 - **Formato**: WAV (16, 24 ou 32 bits float), FLAC (16 ou 24 bits, sem perdas e cerca de 40% menor) ou MP3 (128 a 320 kbps).
-- **O que gravar**, cada um num arquivo separado: **tudo o que você ouve** (instrumento, ritmo e looper), **só o instrumento com efeitos**, e o **sinal direto da placa, sem efeitos**, para refazer o timbre depois (reamp).
+- **O que gravar**, cada um num arquivo separado: **tudo o que você ouve** (instrumento, ritmo e looper), **só o instrumento com efeitos**, e o **sinal direto da placa, sem efeitos**, para refazer o timbre depois (reamp). Na bateria microfonada, o sinal direto é **multipista**: um arquivo por microfone ("01 Bumbo", "02 Caixa"…), numa pasta só da tomada, pronto para mixar em qualquer programa.
 - Mono ou estéreo, e **começar o ritmo junto** com a gravação.
 
 Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão), com o nome do instrumento e a data. A gravação é escrita por uma thread separada, sem pesar no áudio; durante a captura o arquivo é sempre WAV e, ao parar, é convertido para FLAC ou MP3 se for o caso. Se o programa fechar no meio, o WAV fica salvo.
@@ -134,7 +152,7 @@ Tudo do app fica num lugar só (Ctrl+,):
 | M | mudo |
 | Delete | remover o pedal selecionado |
 | Ctrl + setas | mover o pedal selecionado |
-| Ctrl + 1…4 | trocar de instrumento |
+| Ctrl + 1…5 | trocar de instrumento |
 | Ctrl + S / Ctrl + O | salvar / abrir preset |
 | Ctrl + , | configurações |
 
@@ -216,6 +234,7 @@ Testes: `cargo test --release`.
 - VST2, CLAP e AU não são lidos (VST3 cobre a grande maioria dos plugins no Windows/Linux).
 - O pitch shifter soma alguns milissegundos (até um ciclo da nota mais a varredura do grão), e acordes muito cheios podem ondular um pouco.
 - O looper é apagado ao trocar de placa de som ou reiniciar o áudio.
+- O MIDI é lido no começo de cada bloco de áudio: com buffer de 128 amostras a 48 kHz, isso soma no máximo 2,7 ms.
 - A afinação automática e as harmonias seguem uma nota por vez (voz, sax, linhas de baixo) e somam cerca de 10 ms de atraso.
 - As gravações saem na taxa de amostragem da placa (o MP3 acima de 48 kHz é convertido para 48 kHz).
 

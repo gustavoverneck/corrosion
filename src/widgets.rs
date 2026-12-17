@@ -68,7 +68,7 @@ fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 /// a roda do mouse também, e duplo clique volta ao padrão.
 pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32, accent: Color32) -> Response {
     let label_h = 34.0;
-    let width = if size < 50.0 { 78.0 } else { size.max(84.0) };
+    let width = if size < 34.0 { 70.0 } else if size < 50.0 { 78.0 } else { size.max(84.0) };
     let (rect, mut resp) = ui.allocate_exact_size(vec2(width, size + label_h), Sense::click_and_drag());
     let resp_id = resp.id;
     let _ = id;
@@ -151,6 +151,11 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
     );
     p.text(pos2(c.x, text_top + 16.0), Align2::CENTER_TOP, tr(d.name), FontId::proportional(12.5), INK_MUTED);
     resp2.on_hover_text(tr("Arraste ou use a roda do mouse. Shift: ajuste fino. Duplo clique: valor padrão."))
+}
+
+/// Knob pequeno para mesas (70 px de largura).
+pub fn knob_compact(ui: &mut Ui, d: &ParamDef, value: &mut f32, size: f32, accent: Color32) -> Response {
+    knob(ui, egui::Id::NULL, d, value, size.min(33.0), accent)
 }
 
 /// Footswitch metálico com LED acima. Devolve a resposta (clicked = alternar).

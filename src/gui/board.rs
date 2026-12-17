@@ -27,6 +27,7 @@ fn recommended(i: Instrument) -> &'static [BuiltinKind] {
         Instrument::Baixo => &[Gate, Compressor, Octaver, EnvFilter, BassAmp, Eq, Chorus, Pitch, Gain],
         Instrument::Voz => &[MicPre, Gate, AutoTune, DeEsser, Compressor, Eq, Doubler, SmartHarmony, Harmony, Radio, Delay, Reverb, Gain],
         Instrument::Sax => &[MicPre, Gate, Compressor, SmartHarmony, Harmony, Doubler, Radio, Eq, Chorus, Delay, Reverb, Gain],
+        Instrument::Bateria => &[Compressor, Eq, Reverb, Delay, Drive, Radio, Gain],
     }
 }
 

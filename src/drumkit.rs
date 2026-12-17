@@ -182,6 +182,8 @@ pub enum KitCmd {
     Source(u8, SourceRt),
     /// nota → peça (255 = nenhuma).
     Map([u8; 128]),
+    /// Toca a peça com a força dada (pad clicado na tela).
+    Hit(u8, u8),
 }
 
 pub struct PieceShared {
@@ -217,6 +219,8 @@ pub struct DrumShared {
     pub mic_count: AtomicU32,
     /// Última nota recebida (para "aprender") e contador de mensagens.
     pub last_note: AtomicU32,
+    /// Conta as notas recebidas (para o "aprender" perceber até a mesma nota repetida).
+    pub note_seq: AtomicU32,
     pub midi_events: AtomicU32,
     /// Lado de entrada da fila MIDI da execução atual (porta MIDI e pads da tela).
     pub midi_tx: Mutex<Option<rtrb::Producer<MidiEv>>>,
@@ -243,6 +247,7 @@ impl Default for DrumShared {
                 .collect(),
             mic_count: AtomicU32::new(0),
             last_note: AtomicU32::new(u32::MAX),
+            note_seq: AtomicU32::new(0),
             midi_events: AtomicU32::new(0),
             midi_tx: Mutex::new(None),
         }
@@ -259,8 +264,8 @@ impl DrumShared {
         }
     }
 
-    /// Copia os ajustes simples (volume, afinação, pan, curva) para os atômicos.
-    pub fn apply_levels(&self, s: &DrumSetup) {
+    /// Copia volume, afinação e pan das peças, a curva e o pedal para os atômicos.
+    pub fn apply_pieces(&self, s: &DrumSetup) {
         for (p, spec) in self.pieces.iter().zip(&s.pecas) {
             p.gain.set(db_to_gain(spec.volume_db));
             p.rate.set(2f32.powf(spec.afinacao / 12.0));
@@ -268,6 +273,12 @@ impl DrumShared {
         }
         self.curve.set(s.curva.clamp(0.3, 3.0));
         self.pedal_inverted.store(s.pedal_invertido, Ordering::Relaxed);
+    }
+
+    /// Tudo (peças e microfones). Os controles dos microfones são editados
+    /// direto nos atômicos; chame só ao carregar um preset.
+    pub fn apply_levels(&self, s: &DrumSetup) {
+        self.apply_pieces(s);
         self.mic_count.store(s.microfones.len().min(MAX_MICS) as u32, Ordering::Relaxed);
         for (m, spec) in self.mics.iter().zip(&s.microfones) {
             m.gain_db.set(spec.ganho_db);
@@ -353,6 +364,7 @@ impl KitPlayer {
         match status & 0xF0 {
             0x90 if d2 > 0 => {
                 self.shared.last_note.store(d1 as u32, Ordering::Relaxed);
+                self.shared.note_seq.fetch_add(1, Ordering::Relaxed);
                 let p = self.map[(d1 & 0x7F) as usize];
                 if (p as usize) < NUM_PIECES {
                     self.hit(p as usize, d2);
@@ -414,6 +426,11 @@ impl KitPlayer {
                     }
                 }
                 KitCmd::Map(m) => self.map = m,
+                KitCmd::Hit(p, v) => {
+                    if render && (p as usize) < NUM_PIECES {
+                        self.hit(p as usize, v);
+                    }
+                }
             }
         }
         while let Ok(ev) = self.midi.pop() {

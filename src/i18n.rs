@@ -44,6 +44,15 @@ pub fn tr(s: &str) -> &str {
     crate::i18n_en::en(s).unwrap_or(s)
 }
 
+/// Traduz o nome de uma peça de bateria. Em português "Caixa" e "Tom" também
+/// são a caixa do amplificador e o tom da música; aqui são caixa e tom da bateria.
+pub fn tr_drum(s: &str) -> &str {
+    if lang() == Lang::Pt {
+        return s;
+    }
+    crate::i18n_en::en_drum(s).or_else(|| crate::i18n_en::en(s)).unwrap_or(s)
+}
+
 /// Traduz um modelo com `{}` e preenche na ordem: `trf("{} camadas", &[n])`.
 pub fn trf(template: &str, args: &[&dyn std::fmt::Display]) -> String {
     let t = tr(template);
@@ -154,7 +163,7 @@ mod tests {
             check(p.name);
         }
         for n in crate::rhythm::INST_NAMES {
-            check(n);
+            assert!(crate::i18n_en::en_drum(n).or_else(|| crate::i18n_en::en(n)).is_some(), "peça sem tradução: {n}");
         }
         for f in crate::recorder::Format::ALL {
             check(f.hint());
@@ -190,7 +199,10 @@ mod tests {
         for c in crate::gui::settings_ui::CREDITS {
             check(c);
         }
-        for extra in ["Estéreo", "Mono", "4 (semicolcheias)", "3 (tercinas)", "de concerto (Dó)", "escrita para sax em Sib (soprano, tenor)", "escrita para sax em Mib (alto, barítono)", "Ligado", "Desligado", "normal", "acento", "fantasma (bem fraco)"] {
+        for p in crate::drumkit::PIECES {
+            assert!(crate::i18n_en::en_drum(p.name).or_else(|| crate::i18n_en::en(p.name)).is_some(), "peça sem tradução: {}", p.name);
+        }
+        for extra in ["Bateria eletrônica / MIDI", "Bateria microfonada", "Peças", "Microfones", "Efeitos da mixagem", "Leve", "Firme", "Gate", "Equalizador", "Compressor", "Pan", "Afinação", "Estéreo", "Mono", "4 (semicolcheias)", "3 (tercinas)", "de concerto (Dó)", "escrita para sax em Sib (soprano, tenor)", "escrita para sax em Mib (alto, barítono)", "Ligado", "Desligado", "normal", "acento", "fantasma (bem fraco)"] {
             check(extra);
         }
         assert!(missing.is_empty(), "{} textos sem tradução:\n{}", missing.len(), missing.join("\n"));

@@ -10,6 +10,7 @@
 
 mod board;
 mod deck;
+mod drums_ui;
 pub(crate) mod settings_ui;
 mod tuner_ui;
 mod update_ui;
@@ -125,6 +126,23 @@ pub struct App {
     pub(crate) update_manual: bool,
     /// Reinicia o app depois de fechar (para usar a versão recém-instalada).
     pub(crate) restart_requested: bool,
+    // ---- aba Bateria
+    pub(crate) drum: crate::drumkit::DrumSetup,
+    /// 0 = peças/microfones, 1 = efeitos da mixagem.
+    pub(crate) drum_view: u8,
+    pub(crate) drum_sel: usize,
+    pub(crate) mic_sel: usize,
+    pub(crate) learn: Option<usize>,
+    pub(crate) learn_seq: u32,
+    pub(crate) midi_conn: Option<crate::midi::MidiConn>,
+    pub(crate) midi_ports: Vec<String>,
+    pub(crate) midi_seen: u32,
+    pub(crate) midi_flash: f32,
+    pub(crate) hit_seen: [u32; crate::drumkit::NUM_PIECES],
+    pub(crate) flash: [f32; crate::drumkit::NUM_PIECES],
+    pub(crate) mic_meter: [f32; crate::drumkit::MAX_MICS],
+    /// Amostras .wav já carregadas (ficam na memória enquanto o app está aberto).
+    pub(crate) samples: HashMap<PathBuf, (&'static [f32], f32)>,
 }
 
 impl App {
@@ -205,8 +223,30 @@ impl App {
             update_prompt: false,
             update_manual: false,
             restart_requested: false,
+            drum: Default::default(),
+            drum_view: 0,
+            drum_sel: 0,
+            mic_sel: 0,
+            learn: None,
+            learn_seq: 0,
+            midi_conn: None,
+            midi_ports: crate::midi::ports(),
+            midi_seen: 0,
+            midi_flash: 0.0,
+            hit_seen: [0; crate::drumkit::NUM_PIECES],
+            flash: [0.0; crate::drumkit::NUM_PIECES],
+            mic_meter: [-90.0; crate::drumkit::MAX_MICS],
+            samples: HashMap::new(),
             settings,
         };
+        if let Some(port) = app.settings.midi_port.clone() {
+            // Conecta à entrada MIDI da última vez, se ela estiver ligada.
+            if app.midi_ports.contains(&port) {
+                if let Ok(c) = crate::midi::connect(&port, app.master.drums.clone()) {
+                    app.midi_conn = Some(c);
+                }
+            }
+        }
         app.load_preset_with(preset, path, true);
         app.refresh_devices();
         if app.settings.auto_start {
@@ -280,6 +320,7 @@ impl App {
                 self.tuner.ref_hz = self.settings.tuner_ref;
                 self.status = tr("Tocando.").into();
                 self.running = Some(r);
+                self.sync_drums();
                 if !problems.is_empty() {
                     self.fail(trf("Não carregou: {}", &[&problems.join(", ")]));
                 }
@@ -490,6 +531,13 @@ impl App {
             volume_saida_db: self.master.out_gain_db.get(),
             blocos: self.slots.iter().map(|s| s.spec.clone()).collect(),
             ritmo: Some(crate::chain::RhythmPreset::capture(&self.master.rhythm)),
+            bateria: if self.instrument == Instrument::Bateria {
+                let mut d = self.drum.clone();
+                self.master.drums.capture_mics(&mut d);
+                Some(d)
+            } else {
+                None
+            },
         }
     }
 
@@ -514,9 +562,16 @@ impl App {
     }
 
     fn load_preset_with(&mut self, p: Preset, path: Option<PathBuf>, apply_rhythm: bool) {
-        // Com o áudio ligado e a mesma entrada, troca os pedais sem reiniciar a
-        // placa: o som não corta e a gravação continua.
-        let hot = self.running.is_some() && p.canal_entrada.is_none_or(|c| c == self.cfg.input_channel);
+        // Com o áudio ligado e os mesmos canais de entrada, troca os pedais sem
+        // reiniciar a placa: o som não corta e a gravação continua.
+        let new_drum = if p.instrumento == Instrument::Bateria { p.bateria.clone().unwrap_or_default() } else { self.drum.clone() };
+        let wanted = if p.instrumento == Instrument::Bateria && new_drum.modo == crate::drumkit::DrumMode::Microfonada && !new_drum.microfones.is_empty() {
+            let ch: Vec<usize> = new_drum.microfones.iter().take(crate::drumkit::MAX_MICS).map(|m| m.canal).collect();
+            (ch[0], ch[1..].to_vec())
+        } else {
+            (p.canal_entrada.unwrap_or(self.cfg.input_channel), Vec::new())
+        };
+        let hot = self.running.is_some() && wanted == (self.cfg.input_channel, self.cfg.extra_channels.clone());
         let was_running = self.running.is_some();
         if hot {
             let loaded = self.slots.iter().filter(|s| s.loaded).count();
@@ -537,8 +592,12 @@ impl App {
             self.boards.insert(self.instrument, (current, self.preset_path.clone()));
             self.instrument = p.instrumento;
         }
-        if let Some(ch) = p.canal_entrada {
-            self.cfg.input_channel = ch;
+        self.cfg.input_channel = wanted.0;
+        self.cfg.extra_channels = wanted.1;
+        if p.instrumento == Instrument::Bateria {
+            self.drum = new_drum;
+            self.master.drums.apply_levels(&self.drum);
+            self.learn = None;
         }
         self.transpose = p.transposicao;
         self.master.in_gain_db.set(p.ganho_entrada_db);
@@ -570,6 +629,8 @@ impl App {
         self.dirty = false;
         if was_running && !hot {
             self.start();
+        } else {
+            self.sync_drums();
         }
     }
 
@@ -667,7 +728,13 @@ impl App {
         }
         let base = format!("{} {}", tr(self.instrument.label()), chrono::Local::now().format("%Y-%m-%d %Hh%M %Ss"));
         let folder = self.settings.folders.recordings.clone();
-        match rec.start(&self.settings.recording, &folder, &base) {
+        // Bateria microfonada: o "sinal direto" vira um arquivo por microfone.
+        let tracks: Vec<String> = if self.instrument == Instrument::Bateria && self.drum.modo == crate::drumkit::DrumMode::Microfonada {
+            self.drum.microfones.iter().map(|m| m.nome.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        match rec.start(&self.settings.recording, &folder, &base, &tracks) {
             Ok(()) => {
                 if self.settings.recording.start_rhythm {
                     self.master.rhythm.running.store(true, Ordering::Relaxed);
@@ -979,7 +1046,7 @@ impl App {
             self.pending_cfg = self.cfg.clone();
             self.settings_open = true;
         }
-        for (n, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4].into_iter().enumerate() {
+        for (n, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() {
             if ctx.input_mut(|i| i.consume_shortcut(&cmd(k))) {
                 self.switch_instrument(Instrument::ALL[n]);
             }
@@ -1139,8 +1206,12 @@ impl eframe::App for App {
                 if self.show_tuner {
                     self.ui_tuner(ui);
                 }
-                self.ui_board(ui);
-                self.ui_inspector(ui);
+                if self.instrument == Instrument::Bateria {
+                    self.ui_drums(ui);
+                } else {
+                    self.ui_board(ui);
+                    self.ui_inspector(ui);
+                }
             });
         self.ui_settings(&ctx);
         self.ui_editor(&ctx);

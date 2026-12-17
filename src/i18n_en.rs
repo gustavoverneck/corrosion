@@ -1,6 +1,17 @@
 //! Tradução da interface para o inglês. A chave é o texto em português,
 //! exatamente como aparece no código.
 
+/// Nomes de peças de bateria (ver `tr_drum`).
+pub fn en_drum(s: &str) -> Option<&'static str> {
+    Some(match s {
+        "Caixa" => "Snare",
+        "Tom" => "Tom",
+        "Tom 1" => "Tom 1",
+        "Tom 2" => "Tom 2",
+        _ => return None,
+    })
+}
+
 pub fn en(s: &str) -> Option<&'static str> {
     Some(match s {
         // ---------------------------------------------------------- geral
@@ -517,7 +528,7 @@ pub fn en(s: &str) -> Option<&'static str> {
         "Ctrl + seta para a esquerda" => "Ctrl + left arrow",
         "Esc" => "Esc",
         "Tirar a seleção / fechar janelas" => "Clear the selection / close windows",
-        "Ctrl + 1…4" => "Ctrl + 1…4",
+        "Ctrl + 1…5" => "Ctrl + 1…5",
         "Trocar de instrumento" => "Switch instrument",
         "Ctrl + S" => "Ctrl + S",
         "Salvar o preset" => "Save the preset",
@@ -576,6 +587,64 @@ pub fn en(s: &str) -> Option<&'static str> {
         "Falhou: {}" => "Failed: {}",
         "Procurar atualizações ao abrir" => "Check for updates on startup",
         "O download tem {} MB. As suas pedaleiras, presets e gravações não são mexidos; a versão nova começa a valer quando o Corrosion reiniciar." => "The download is {} MB. Your pedalboards, presets and recordings are not touched; the new version takes effect when Corrosion restarts.",
+
+        // ---------------------------------------------------------- bateria (aba)
+        "bateria" => "drums",
+        "Nenhuma entrada MIDI" => "No MIDI input",
+        "Nenhuma" => "None",
+        "Atualizar" => "Refresh",
+        "Procura de novo as entradas MIDI (ligou um aparelho agora?)" => "Looks for MIDI inputs again (just plugged something in?)",
+        "sem som" => "no sound",
+        "toque o pad…" => "hit the pad…",
+        "sem nota MIDI" => "no MIDI note",
+        "Clique para tocar e editar · Shift+clique toca fraco" => "Click to play and edit · Shift+click plays softly",
+        "Ligue o áudio para ouvir o kit." => "Turn the audio on to hear the kit.",
+        "Arquivo próprio" => "Own file",
+        "Sem som" => "No sound",
+        "Arquivo próprio (.wav)…" => "Own file (.wav)…",
+        "Amostra" => "Sample",
+        "Clique para tirar esta nota" => "Click to remove this note",
+        "Cancelar" => "Cancel",
+        "Aprender nota" => "Learn note",
+        "Clique e toque o pad da bateria: a nota passa a tocar esta peça" => "Click, then hit the drum pad: that note will play this piece",
+        "Adicionar…" => "Add…",
+        "Kit inteiro" => "Whole kit",
+        "Usar o kit…" => "Use the kit…",
+        "Restaurar mapa General MIDI" => "Restore General MIDI map",
+        "Volta as notas de todas as peças ao padrão das baterias eletrônicas" => "Resets every piece's notes to the electronic drum standard",
+        "Leve: toques suaves já soam forte. Firme: é preciso bater mais para chegar ao volume máximo." => "Light: soft hits already sound loud. Firm: you need to hit harder to reach full volume.",
+        "Baterias eletrônicas usam o mapa General MIDI: as notas já vêm certas. Se uma peça tocar o som errado, use Aprender nota." => "Electronic drums use the General MIDI map: the notes already match. If a piece plays the wrong sound, use Learn note.",
+        "Gate (corta o vazamento entre as notas)" => "Gate (cuts bleed between hits)",
+        "Solo: ouvir só este microfone" => "Solo: hear only this microphone",
+        "Tira este microfone da mesa" => "Removes this microphone from the mixer",
+        "+\nMicrofone" => "+\nMicrophone",
+        "Ligue o áudio para ouvir os microfones." => "Turn the audio on to hear the microphones.",
+        "Não consegui ler a amostra: {}" => "Couldn't read the sample: {}",
+        "MIDI conectado: {}" => "MIDI connected: {}",
+        "{} agora toca com a nota {}." => "{} now plays with note {}.",
+        "Pedal do chimbal (CC4): {}" => "Hi-hat pedal (CC4): {}",
+        "Pedal do chimbal invertido" => "Inverted hi-hat pedal",
+        "Microfone {}" => "Microphone {}",
+        "A entrada escolhida tem {} canais: microfones em entradas acima disso ficam em silêncio." => "The chosen input has {} channels: microphones on higher inputs stay silent.",
+        "Entrada MIDI" => "MIDI input",
+        "Notas MIDI" => "MIDI notes",
+        "Resposta à força" => "Velocity response",
+        "Chimbal no pedal" => "Hi-hat pedal",
+        "Tom 1" => "Tom 1",
+        "Tom 2" => "Tom 2",
+        "Cúpula" => "Ride bell",
+        "Prato 1" => "Crash 1",
+        "Prato 2" => "Crash 2",
+        "Bateria eletrônica / MIDI" => "Electronic drums / MIDI",
+        "Bateria microfonada" => "Miked drums",
+        "Peças" => "Pieces",
+        "Microfones" => "Microphones",
+        "Efeitos da mixagem" => "Mix effects",
+        "Leve" => "Light",
+        "Firme" => "Firm",
+        "Gate" => "Gate",
+        "Pan" => "Pan",
+        "Afinação" => "Tuning",
 
         // ---------------------------------------------------------- diagnóstico
         "Diagnóstico de áudio" => "Audio diagnostics",

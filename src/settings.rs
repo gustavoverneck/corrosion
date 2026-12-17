@@ -71,6 +71,8 @@ pub struct Settings {
     pub skip_version: Option<String>,
     /// Última procura automática (segundos desde 1970), para não consultar a cada abertura.
     pub last_update_check: u64,
+    /// Entrada MIDI usada da última vez (bateria eletrônica, teclado...).
+    pub midi_port: Option<String>,
 }
 
 impl Default for Settings {
@@ -90,6 +92,7 @@ impl Default for Settings {
             check_updates: true,
             skip_version: None,
             last_update_check: 0,
+            midi_port: None,
         }
     }
 }
