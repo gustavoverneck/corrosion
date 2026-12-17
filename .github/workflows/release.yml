@@ -147,7 +147,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [pixel_tablet, pixel_7]
+        profile: [pixel_tablet, pixel_6]
     steps:
       - uses: actions/checkout@v4
 
@@ -171,6 +171,7 @@ jobs:
           arch: x86_64
           profile: ${{ matrix.profile }}
           disable-animations: true
+          emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back none
           script: bash android/smoke.sh
 
