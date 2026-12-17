@@ -26,6 +26,7 @@ mod rhythm;
 mod settings;
 mod theme;
 mod tuner;
+mod updater;
 #[cfg(windows)]
 mod wasapi_ll;
 mod widgets;

@@ -65,6 +65,12 @@ pub struct Settings {
     pub folders: Folders,
     pub recording: RecSettings,
     pub recent_presets: Vec<PathBuf>,
+    /// Procura versão nova ao abrir (só pergunta; nunca instala sozinho).
+    pub check_updates: bool,
+    /// Versão que o usuário pediu para não ser avisado.
+    pub skip_version: Option<String>,
+    /// Última procura automática (segundos desde 1970), para não consultar a cada abertura.
+    pub last_update_check: u64,
 }
 
 impl Default for Settings {
@@ -81,6 +87,9 @@ impl Default for Settings {
             folders: Folders::default(),
             recording: RecSettings::default(),
             recent_presets: Vec::new(),
+            check_updates: true,
+            skip_version: None,
+            last_update_check: 0,
         }
     }
 }

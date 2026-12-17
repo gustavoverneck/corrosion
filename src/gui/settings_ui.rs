@@ -17,7 +17,7 @@ pub(crate) const PAGES: [(Page, &str, &str); 6] = [
     (Page::Recording, "Gravação", "Formato, qualidade, fontes"),
     (Page::Folders, "Pastas", "Presets, gravações, amps, IRs, plugins"),
     (Page::Shortcuts, "Atalhos", "Teclado"),
-    (Page::About, "Sobre", "Versão e créditos"),
+    (Page::About, "Sobre", "Versão, atualizações e créditos"),
 ];
 
 pub(crate) const SHORTCUTS: [(&str, &str); 14] = [
@@ -28,7 +28,7 @@ pub(crate) const SHORTCUTS: [(&str, &str); 14] = [
     ("B", "Som direto (desliga todos os pedais)"),
     ("M", "Mudo"),
     ("Delete", "Remover o pedal selecionado"),
-    ("Ctrl + ← / →", "Mover o pedal selecionado"),
+    ("Ctrl + setas", "Mover o pedal selecionado para a esquerda ou a direita"),
     ("Esc", "Tirar a seleção / fechar janelas"),
     ("Ctrl + 1…4", "Trocar de instrumento"),
     ("Ctrl + S", "Salvar o preset"),
@@ -118,7 +118,11 @@ impl App {
                                 Page::Recording => self.page_recording(ui),
                                 Page::Folders => self.page_folders(ui),
                                 Page::Shortcuts => page_shortcuts(ui),
-                                Page::About => page_about(ui),
+                                Page::About => {
+                                    page_about(ui);
+                                    section(ui, "Atualizações");
+                                    self.ui_update_settings(ui);
+                                }
                             });
                             if footer {
                                 ui.separator();

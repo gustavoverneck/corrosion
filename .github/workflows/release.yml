@@ -93,6 +93,21 @@ jobs:
           pattern: corrosion-windows-*
           merge-multiple: true
 
+      - name: Notas da versão
+        run: |
+          # Trecho do CHANGELOG.md desta versão (entre "## vX.Y.Z" e o próximo "## ").
+          awk -v v="## ${{ steps.v.outputs.tag }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notas.md
+          printf '\n---\n\n' >> notas.md
+          cat >> notas.md <<'TXT'
+          **Qual baixar?**
+          - `corrosion-windows-wasapi.exe`: a recomendada; latência baixa sem ASIO.
+          - `corrosion-windows-asio.exe`: igual, com suporte a drivers ASIO.
+
+          Quem já usa o Corrosion recebe o aviso dentro do app. Não precisa instalar: é só executar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado; clique em "Mais informações" → "Executar assim mesmo".
+          TXT
+          sed -i 's/^          //' notas.md
+          cat notas.md
+
       - name: Conferir arquivos
         run: |
           ls -la dist
@@ -105,11 +120,4 @@ jobs:
           name: Corrosion ${{ steps.v.outputs.tag }}
           files: dist/*.exe
           fail_on_unmatched_files: false
-          body: |
-            Rig de guitarra em tempo real: amps NAM (.nam, incluindo A2), IRs de caixa (.wav), plugins VST3 e efeitos nativos, com foco em baixa latência.
-
-            **Qual baixar?**
-            - `corrosion-windows-wasapi.exe`: funciona em qualquer PC (latência maior).
-            - `corrosion-windows-asio.exe`: latência baixa; precisa de driver ASIO (da placa, ASIO4ALL ou FlexASIO).
-
-            Não precisa instalar: é só executar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado; clique em "Mais informações" → "Executar assim mesmo".
+          body_path: notas.md

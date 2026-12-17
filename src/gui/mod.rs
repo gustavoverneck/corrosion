@@ -12,6 +12,7 @@ mod board;
 mod deck;
 pub(crate) mod settings_ui;
 mod tuner_ui;
+mod update_ui;
 
 use crate::chain::{build_slot, Instrument, Preset, SlotSpec, VstUi};
 use crate::engine::{self, Cmd, DeviceConfig, DeviceList, Master, Running, Slot, Stats};
@@ -118,6 +119,12 @@ pub struct App {
     pub(crate) drag_from: Option<usize>,
     title: String,
     zoom: f32,
+    pub(crate) updater: crate::updater::Updater,
+    pub(crate) update_seen: crate::updater::State,
+    pub(crate) update_prompt: bool,
+    pub(crate) update_manual: bool,
+    /// Reinicia o app depois de fechar (para usar a versão recém-instalada).
+    pub(crate) restart_requested: bool,
 }
 
 impl App {
@@ -193,12 +200,23 @@ impl App {
             drag_from: None,
             title: String::new(),
             zoom: 0.0,
+            updater: Default::default(),
+            update_seen: crate::updater::State::Idle,
+            update_prompt: false,
+            update_manual: false,
+            restart_requested: false,
             settings,
         };
         app.load_preset_with(preset, path, true);
         app.refresh_devices();
         if app.settings.auto_start {
             app.start();
+        }
+        // Procura versão nova no máximo a cada 6 horas (só avisa; instalar é pergunta).
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if app.settings.check_updates && now.saturating_sub(app.settings.last_update_check) > 6 * 3600 {
+            app.settings.last_update_check = now;
+            app.updater.check(false);
         }
         app
     }
@@ -697,6 +715,8 @@ impl App {
                 ui.add_space(8.0);
                 self.ui_preset_menu(ui);
                 widgets::caption(ui, "Preset");
+                ui.add_space(8.0);
+                self.ui_update_chip(ui);
             });
         });
     }
@@ -1097,6 +1117,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll();
+        self.poll_updates();
         self.persist_settings(&ctx);
         self.shortcuts(&ctx);
         egui::Panel::top("header")
@@ -1124,6 +1145,7 @@ impl eframe::App for App {
         self.ui_settings(&ctx);
         self.ui_editor(&ctx);
         self.ui_diag_window(&ctx);
+        self.ui_update_prompt(&ctx);
         self.ui_toasts(&ctx);
         self.update_title(&ctx);
         ctx.request_repaint_after(Duration::from_millis(33));
@@ -1137,6 +1159,14 @@ impl eframe::App for App {
         let t0 = Instant::now();
         while self.finishing.iter().any(|r| r.busy()) && t0.elapsed() < Duration::from_secs(60) {
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if self.restart_requested {
+            // O caminho do executável agora aponta para a versão nova.
+            if let Ok(exe) = std::env::current_exe() {
+                if let Err(e) = std::process::Command::new(exe).args(std::env::args().skip(1)).spawn() {
+                    eprintln!("não consegui reabrir o Corrosion: {e}");
+                }
+            }
         }
     }
 }

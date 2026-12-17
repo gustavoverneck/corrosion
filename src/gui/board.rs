@@ -227,10 +227,10 @@ impl App {
                     if ui.button(tr("Remover")).on_hover_text(tr("Tira o pedal da pedaleira (Delete). Dá para desfazer.")).clicked() {
                         act = Some("rm");
                     }
-                    if ui.add_enabled(i + 1 < n, egui::Button::new(tr("Mover para a direita"))).on_hover_text("Ctrl+→").clicked() {
+                    if ui.add_enabled(i + 1 < n, egui::Button::new(tr("Mover para a direita"))).on_hover_text(tr("Ctrl + seta para a direita")).clicked() {
                         act = Some("right");
                     }
-                    if ui.add_enabled(i > 0, egui::Button::new(tr("Mover para a esquerda"))).on_hover_text("Ctrl+←").clicked() {
+                    if ui.add_enabled(i > 0, egui::Button::new(tr("Mover para a esquerda"))).on_hover_text(tr("Ctrl + seta para a esquerda")).clicked() {
                         act = Some("left");
                     }
                 });
@@ -485,7 +485,7 @@ fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: In
             let target = s.shared.meters[1].get();
             let txt = if sung > 0.0 && !s.shared.bypassed() {
                 let cents = ((sung - target) * 100.0).round();
-                trf("Cantando {} ({:+} cents) → corrigindo para {}", &[&note_name(sung), &cents, &note_name(target)])
+                trf("Cantando {} ({:+} cents), corrigindo para {}", &[&note_name(sung), &cents, &note_name(target)])
             } else {
                 tr("Cante uma nota para ver a correção.").to_string()
             };

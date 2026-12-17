@@ -106,6 +106,12 @@ O cartão **Gravação**, no painel de baixo, grava o que você está tocando (t
 
 Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão), com o nome do instrumento e a data. A gravação é escrita por uma thread separada, sem pesar no áudio; durante a captura o arquivo é sempre WAV e, ao parar, é convertido para FLAC ou MP3 se for o caso. Se o programa fechar no meio, o WAV fica salvo.
 
+### Atualizações
+
+Ao abrir, o Corrosion procura uma versão nova (no máximo a cada 6 horas). Se houver, ele mostra as novidades e **pergunta** se você quer atualizar. Se você aceitar, ele baixa o `.exe` da mesma variante (WASAPI ou ASIO), confere tamanho e SHA-256 com o que o GitHub publicou, troca o próprio programa e pergunta se pode reiniciar. Você também pode responder **Agora não** (pergunta de novo na próxima abertura) ou **Pular esta versão**. Nada é baixado nem instalado sem a sua confirmação. Em Configurações > Sobre dá para desligar a procura ou procurar na hora.
+
+Se o Corrosion estiver numa pasta protegida (como Arquivos de Programas), o Windows não deixa trocar o arquivo: o aviso explica e indica a página de download.
+
 ### Configurações
 
 Tudo do app fica num lugar só (Ctrl+,):
@@ -114,7 +120,7 @@ Tudo do app fica num lugar só (Ctrl+,):
 - **Áudio**: placa de som, canal, taxa, buffer, margem, limitador e diagnóstico.
 - **Gravação**: formato, qualidade, fontes e pasta.
 - **Pastas**: onde ficam presets e gravações, e onde a janela de arquivos abre ao adicionar amps NAM, IRs e plugins VST3.
-- **Atalhos** e **Sobre**.
+- **Atalhos** e **Sobre** (versão, atualizações e créditos).
 
 ### Atalhos
 
@@ -127,7 +133,7 @@ Tudo do app fica num lugar só (Ctrl+,):
 | B | som direto |
 | M | mudo |
 | Delete | remover o pedal selecionado |
-| Ctrl + ← / → | mover o pedal selecionado |
+| Ctrl + setas | mover o pedal selecionado |
 | Ctrl + 1…4 | trocar de instrumento |
 | Ctrl + S / Ctrl + O | salvar / abrir preset |
 | Ctrl + , | configurações |
