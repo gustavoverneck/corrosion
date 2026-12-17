@@ -1,0 +1,166 @@
+//! Configurações do app (um JSON na pasta de configuração do usuário) e a
+//! sessão anterior (as pedaleiras de cada instrumento e o ritmo).
+
+use crate::chain::{Instrument, Preset};
+use crate::engine::DeviceConfig;
+use crate::i18n::Lang;
+use crate::recorder::RecSettings;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Folders {
+    pub presets: PathBuf,
+    pub recordings: PathBuf,
+    /// Pastas onde os diálogos de arquivo abrem (vazio = deixa o sistema escolher).
+    pub nam: Option<PathBuf>,
+    pub ir: Option<PathBuf>,
+    pub vst3: Option<PathBuf>,
+}
+
+impl Default for Folders {
+    fn default() -> Self {
+        let docs = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
+        let music = dirs::audio_dir().unwrap_or_else(|| docs.clone());
+        Self {
+            presets: docs.join("Corrosion").join("Presets"),
+            recordings: music.join("Corrosion"),
+            nam: None,
+            ir: None,
+            vst3: default_vst3_dir(),
+        }
+    }
+}
+
+pub fn default_vst3_dir() -> Option<PathBuf> {
+    let p = if cfg!(windows) {
+        PathBuf::from(r"C:\Program Files\Common Files\VST3")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/Library/Audio/Plug-Ins/VST3")
+    } else {
+        dirs::home_dir()?.join(".vst3")
+    };
+    p.exists().then_some(p)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub language: Lang,
+    /// Tamanho da interface (1.0 = 100%).
+    pub ui_scale: f32,
+    /// Abre com as pedaleiras e o ritmo como estavam ao fechar.
+    pub restore_session: bool,
+    /// Liga o áudio assim que o app abre.
+    pub auto_start: bool,
+    /// Aba aberta ao iniciar (None = a última usada).
+    pub start_instrument: Option<Instrument>,
+    /// Lá de referência do afinador, em Hz.
+    pub tuner_ref: f32,
+    /// Placa de som. None = a padrão do sistema.
+    pub audio: Option<DeviceConfig>,
+    pub limiter: bool,
+    pub folders: Folders,
+    pub recording: RecSettings,
+    pub recent_presets: Vec<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: Lang::default(),
+            ui_scale: 1.0,
+            restore_session: true,
+            auto_start: false,
+            start_instrument: None,
+            tuner_ref: 440.0,
+            audio: None,
+            limiter: true,
+            folders: Folders::default(),
+            recording: RecSettings::default(),
+            recent_presets: Vec::new(),
+        }
+    }
+}
+
+fn config_dir() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("Corrosion"))
+}
+
+pub fn settings_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("configuracoes.json"))
+}
+
+fn session_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("sessao.json"))
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        settings_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> anyhow::Result<()> {
+        let p = settings_path().ok_or_else(|| anyhow::anyhow!("pasta de configuração indisponível"))?;
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(p, serde_json::to_string_pretty(self)?)?;
+        Ok(())
+    }
+
+    pub fn push_recent(&mut self, p: PathBuf) {
+        self.recent_presets.retain(|x| *x != p);
+        self.recent_presets.insert(0, p);
+        self.recent_presets.truncate(8);
+    }
+}
+
+/// O que estava aberto ao fechar: a pedaleira de cada aba (com o arquivo de
+/// onde veio, se veio de um) e a aba atual. O ritmo vai junto no preset.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub instrument: Instrument,
+    pub boards: BTreeMap<String, (Preset, Option<PathBuf>)>,
+}
+
+impl Session {
+    pub fn load() -> Option<Self> {
+        let t = std::fs::read_to_string(session_path()?).ok()?;
+        serde_json::from_str(&t).ok()
+    }
+    pub fn save(&self) -> anyhow::Result<()> {
+        let p = session_path().ok_or_else(|| anyhow::anyhow!("pasta de configuração indisponível"))?;
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(p, serde_json::to_string(self)?)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_and_tolerate_missing_fields() {
+        let mut s = Settings::default();
+        s.language = Lang::En;
+        s.recording.mp3_kbps = 320;
+        s.push_recent(PathBuf::from("a.json"));
+        let txt = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&txt).unwrap();
+        assert_eq!(back, s);
+        // Arquivo de uma versão antiga, só com o idioma: o resto vem do padrão.
+        let old: Settings = serde_json::from_str(r#"{"language":"En"}"#).unwrap();
+        assert_eq!(old.language, Lang::En);
+        assert!(old.restore_session);
+    }
+}

@@ -48,20 +48,39 @@ pub struct SlotSpec {
 pub enum Instrument {
     #[default]
     Guitarra,
+    Baixo,
+    Voz,
     Sax,
 }
 
 impl Instrument {
-    pub const ALL: [Instrument; 2] = [Instrument::Guitarra, Instrument::Sax];
+    pub const ALL: [Instrument; 4] = [Instrument::Guitarra, Instrument::Baixo, Instrument::Voz, Instrument::Sax];
     pub fn label(self) -> &'static str {
         match self {
             Instrument::Guitarra => "Guitarra",
+            Instrument::Baixo => "Baixo",
+            Instrument::Voz => "Voz",
             Instrument::Sax => "Sax",
         }
+    }
+    /// Nome em minúsculas, para frases ("pedaleira da guitarra").
+    pub fn slug(self) -> &'static str {
+        match self {
+            Instrument::Guitarra => "guitarra",
+            Instrument::Baixo => "baixo",
+            Instrument::Voz => "voz",
+            Instrument::Sax => "sax",
+        }
+    }
+    /// Captado por microfone (afeta a ordem do menu de efeitos e as dicas).
+    pub fn is_mic(self) -> bool {
+        matches!(self, Instrument::Voz | Instrument::Sax)
     }
     pub fn default_preset(self) -> Preset {
         match self {
             Instrument::Guitarra => Preset::default(),
+            Instrument::Baixo => Preset::bass(),
+            Instrument::Voz => Preset::voice(),
             Instrument::Sax => Preset::sax(),
         }
     }
@@ -184,7 +203,7 @@ impl Default for Preset {
             instrumento: Instrument::Guitarra,
             canal_entrada: None,
             transposicao: 0,
-            nome: "Inicial".into(),
+            nome: crate::i18n::tr("Inicial").into(),
             ganho_entrada_db: 0.0,
             volume_saida_db: -6.0,
             blocos: vec![
@@ -203,7 +222,7 @@ impl Preset {
     pub fn sax() -> Self {
         let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
         Self {
-            nome: "Sax".into(),
+            nome: crate::i18n::tr("Sax").into(),
             instrumento: Instrument::Sax,
             canal_entrada: None,
             transposicao: 0,
@@ -219,6 +238,54 @@ impl Preset {
                 b(BuiltinKind::Chorus, true, &[0.6, 2.5, 35.0]),
                 b(BuiltinKind::Delay, false, &[320.0, 25.0, 18.0, 5000.0, 0.0]),
                 b(BuiltinKind::Reverb, false, &[55.0, 40.0, 22.0, 100.0, 1.0, 15.0]),
+            ],
+        }
+    }
+
+    /// Pedaleira inicial do baixo: dinâmica firme, octaver e envelope filter
+    /// prontos (desligados) e o pré de baixo com caixa 4x10.
+    pub fn bass() -> Self {
+        let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
+        Self {
+            nome: crate::i18n::tr("Baixo").into(),
+            instrumento: Instrument::Baixo,
+            canal_entrada: None,
+            transposicao: 0,
+            ganho_entrada_db: 0.0,
+            volume_saida_db: -6.0,
+            ritmo: None,
+            blocos: vec![
+                b(BuiltinKind::Gate, false, &[-66.0, 120.0]),
+                b(BuiltinKind::Compressor, false, &[-26.0, 4.0, 12.0, 160.0, 5.0, 100.0]),
+                b(BuiltinKind::Octaver, true, &[]),
+                b(BuiltinKind::EnvFilter, true, &[]),
+                b(BuiltinKind::BassAmp, false, &[]),
+                b(BuiltinKind::Chorus, true, &[0.5, 2.0, 30.0]),
+            ],
+        }
+    }
+
+    /// Pedaleira inicial da voz: limpeza do microfone, de-esser, compressão de
+    /// voz, afinação automática (desligada) e ambiência em plate.
+    pub fn voice() -> Self {
+        let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
+        Self {
+            nome: crate::i18n::tr("Voz").into(),
+            instrumento: Instrument::Voz,
+            canal_entrada: None,
+            transposicao: 0,
+            ganho_entrada_db: 0.0,
+            volume_saida_db: -6.0,
+            ritmo: None,
+            blocos: vec![
+                b(BuiltinKind::MicPre, false, &[90.0, -1.0, 2.5, 0.0]),
+                b(BuiltinKind::Gate, false, &[-54.0, 180.0]),
+                b(BuiltinKind::AutoTune, true, &[]),
+                b(BuiltinKind::DeEsser, false, &[]),
+                b(BuiltinKind::Compressor, false, &[-22.0, 3.0, 6.0, 120.0, 6.0, 100.0]),
+                b(BuiltinKind::Doubler, true, &[35.0, 70.0, 16.0, 30.0]),
+                b(BuiltinKind::Delay, true, &[300.0, 22.0, 15.0, 4500.0, 1.0]),
+                b(BuiltinKind::Reverb, false, &[50.0, 45.0, 18.0, 100.0, 2.0, 20.0]),
             ],
         }
     }
@@ -260,6 +327,7 @@ impl SlotKind {
         }
     }
 
+    #[allow(dead_code)]
     pub fn title(&self) -> String {
         let file = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         match self {

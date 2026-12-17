@@ -24,11 +24,21 @@ pub enum BuiltinKind {
     Harmony,
     Radio,
     SmartHarmony,
+    BassAmp,
+    Octaver,
+    EnvFilter,
+    AutoTune,
+    DeEsser,
 }
 
 impl BuiltinKind {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [BuiltinKind; 15] = [
+    pub const ALL: [BuiltinKind; 20] = [
+        BuiltinKind::AutoTune,
+        BuiltinKind::DeEsser,
+        BuiltinKind::BassAmp,
+        BuiltinKind::Octaver,
+        BuiltinKind::EnvFilter,
         BuiltinKind::MicPre,
         BuiltinKind::SmartHarmony,
         BuiltinKind::Harmony,
@@ -63,6 +73,11 @@ impl BuiltinKind {
             BuiltinKind::Harmony => "Harmonia (intervalo fixo)",
             BuiltinKind::SmartHarmony => "Harmonia no tom",
             BuiltinKind::Radio => "Rádio / Lo-fi",
+            BuiltinKind::BassAmp => "Amp de baixo",
+            BuiltinKind::Octaver => "Octaver",
+            BuiltinKind::EnvFilter => "Envelope filter",
+            BuiltinKind::AutoTune => "Afinação automática",
+            BuiltinKind::DeEsser => "De-esser",
         }
     }
 
@@ -83,6 +98,11 @@ impl BuiltinKind {
             BuiltinKind::Harmony => super::vocal::HARMONY,
             BuiltinKind::SmartHarmony => super::vocal::SMART_HARMONY,
             BuiltinKind::Radio => super::vocal::RADIO,
+            BuiltinKind::BassAmp => super::bass::BASS_AMP,
+            BuiltinKind::Octaver => super::bass::OCTAVER,
+            BuiltinKind::EnvFilter => super::bass::ENV_FILTER,
+            BuiltinKind::AutoTune => super::voice::AUTOTUNE,
+            BuiltinKind::DeEsser => super::voice::DEESSER,
         }
     }
 
@@ -102,6 +122,11 @@ impl BuiltinKind {
             BuiltinKind::Harmony => Box::new(super::vocal::Harmony::new(sr, shared)),
             BuiltinKind::SmartHarmony => Box::new(super::vocal::SmartHarmony::new(sr, shared)),
             BuiltinKind::Radio => Box::new(super::vocal::Radio::new(sr, shared)),
+            BuiltinKind::BassAmp => Box::new(super::bass::BassAmp::new(sr, shared)),
+            BuiltinKind::Octaver => Box::new(super::bass::Octaver::new(sr, shared)),
+            BuiltinKind::EnvFilter => Box::new(super::bass::EnvFilter::new(sr, shared)),
+            BuiltinKind::AutoTune => Box::new(super::voice::AutoTune::new(sr, shared)),
+            BuiltinKind::DeEsser => Box::new(super::voice::DeEsser::new(sr, shared)),
             BuiltinKind::Gain => Box::new(Gain { shared, g: Smoothed::new(1.0), g2: Smoothed::new(1.0) }),
         }
     }
@@ -149,7 +174,7 @@ const DELAY: &[ParamDef] = &[
     ParamDef::log("Tempo", 20.0, 2000.0, 380.0, "ms"),
     ParamDef::lin("Repetições", 0.0, 95.0, 35.0, "%"),
     ParamDef::lin("Nível do eco", 0.0, 100.0, 30.0, "%"),
-    ParamDef::log("Tom", 500.0, 12000.0, 4000.0, "Hz"),
+    ParamDef::log("Timbre", 500.0, 12000.0, 4000.0, "Hz"),
     ParamDef::toggle("Ping-pong", false),
 ];
 const REVERB: &[ParamDef] = &[
@@ -262,12 +287,14 @@ impl Processor for Compressor {
         let rel = time_coef(self.shared.p(3), self.sr);
         let makeup = self.shared.p(4);
         let mix = self.shared.p(5) * 0.01;
+        let mut peak_gr = 0.0f32;
         for i in 0..l.len() {
             let a = if *stereo { l[i].abs().max(r[i].abs()) } else { l[i].abs() };
             let lvl = 20.0 * (a + 1e-9).log10();
             let target = if lvl > thr { (thr - lvl) * slope } else { 0.0 };
             let c = if target < self.gr_db { att } else { rel };
             self.gr_db = target + (self.gr_db - target) * c;
+            peak_gr = peak_gr.max(-self.gr_db);
             let g = db_to_gain(self.gr_db + makeup);
             let w = mix * g + (1.0 - mix);
             l[i] *= w;
@@ -275,6 +302,8 @@ impl Processor for Compressor {
                 r[i] *= w;
             }
         }
+        // Redução de ganho, para o medidor da interface.
+        self.shared.meters[0].set(peak_gr);
     }
     fn reset(&mut self) {
         self.gr_db = 0.0;
@@ -319,14 +348,14 @@ fn shaper_ad(mode: u8, x: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Adaa {
+pub(crate) struct Adaa {
     x1: f32,
     f1: f32,
 }
 
 impl Adaa {
     #[inline]
-    fn tick(&mut self, mode: u8, x: f32) -> f32 {
+    pub(crate) fn tick(&mut self, mode: u8, x: f32) -> f32 {
         let fx = shaper_ad(mode, x);
         let d = x - self.x1;
         let y = if d.abs() > 1e-4 { (fx - self.f1) / d } else { shaper(mode, 0.5 * (x + self.x1)) };

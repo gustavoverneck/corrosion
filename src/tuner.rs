@@ -10,6 +10,8 @@ pub struct Tuner {
     diff: Vec<f32>,
     pub reading: Option<Reading>,
     smooth_hz: f32,
+    /// Lá de referência (Hz).
+    pub ref_hz: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -21,11 +23,11 @@ pub struct Reading {
 }
 
 impl Reading {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn name(&self) -> &'static str {
-        NAMES[self.note]
-    }
     /// Nota escrita para um instrumento transpositor (ex.: +2 para sax tenor em Si♭).
+    /// Número MIDI da nota mais próxima.
+    pub fn midi(&self) -> i32 {
+        (self.octave + 1) * 12 + self.note as i32
+    }
     pub fn transposed(&self, semis: i32) -> String {
         let midi = (self.octave + 1) * 12 + self.note as i32 + semis;
         format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
@@ -33,13 +35,13 @@ impl Reading {
 }
 
 const WINDOW: usize = 2048;
-const MIN_HZ: f32 = 30.0;
+const MIN_HZ: f32 = 28.0; // Si grave do baixo de 5 cordas: 30,9 Hz
 const MAX_HZ: f32 = 1200.0;
 
 impl Tuner {
     pub fn new(sr: f32) -> Self {
         let decim = ((sr / 24000.0).round() as usize).max(1);
-        Self { sr, decim, hist: Vec::with_capacity(WINDOW * decim * 2), work: vec![0.0; WINDOW], diff: Vec::new(), reading: None, smooth_hz: 0.0 }
+        Self { sr, decim, hist: Vec::with_capacity(WINDOW * decim * 2), work: vec![0.0; WINDOW], diff: Vec::new(), reading: None, smooth_hz: 0.0, ref_hz: 440.0 }
     }
 
     pub fn push(&mut self, samples: impl IntoIterator<Item = f32>) {
@@ -74,13 +76,13 @@ impl Tuner {
             } else {
                 self.smooth_hz = hz;
             }
-            self.reading = Some(to_reading(self.smooth_hz));
+            self.reading = Some(to_reading(self.smooth_hz, self.ref_hz));
         }
     }
 }
 
-fn to_reading(hz: f32) -> Reading {
-    let midi = 69.0 + 12.0 * (hz / 440.0).log2();
+fn to_reading(hz: f32, ref_hz: f32) -> Reading {
+    let midi = 69.0 + 12.0 * (hz / ref_hz).log2();
     let nearest = midi.round();
     let cents = (midi - nearest) * 100.0;
     let n = nearest as i32;

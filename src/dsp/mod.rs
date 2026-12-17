@@ -1,12 +1,14 @@
 //! Processamento de sinal. Tudo aqui roda na thread de áudio: nada de alocação,
 //! locks ou E/S dentro de `process`.
 
+pub mod bass;
 pub mod biquad;
 pub mod convolver;
 pub mod effects;
 pub mod pitch;
 pub mod resample;
 pub mod vocal;
+pub mod voice;
 
 /// Um bloco da cadeia de efeitos.
 ///

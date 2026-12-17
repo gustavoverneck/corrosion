@@ -45,6 +45,10 @@ pub struct Master {
     pub limiter: AtomicBool,
     /// Som direto: desliga a cadeia inteira (ritmo e looper continuam).
     pub bypass_all: AtomicBool,
+    /// Ligado pela thread de gravação: a thread de áudio copia as amostras.
+    pub recording: Arc<AtomicBool>,
+    /// Quadros que não couberam na fila de gravação.
+    pub rec_dropped: Arc<AtomicU32>,
 }
 
 impl Master {
@@ -57,6 +61,8 @@ impl Master {
             tuner: AtomicBool::new(false),
             limiter: AtomicBool::new(true),
             bypass_all: AtomicBool::new(false),
+            recording: Arc::new(AtomicBool::new(false)),
+            rec_dropped: Arc::new(AtomicU32::new(0)),
         }
     }
 }
@@ -160,6 +166,10 @@ struct Engine {
     /// 0 = com efeitos, 1 = som direto (anda em rampa de ~12 ms).
     bypass_mix: f32,
     bypass_step: f32,
+    rec: Producer<f32>,
+    /// Cópias para a gravação: sinal cru da placa e instrumento com efeitos.
+    rec_raw: Vec<f32>,
+    rec_wet: [Vec<f32>; 2],
 }
 
 impl Engine {
@@ -193,6 +203,10 @@ impl Engine {
     /// Processa `n` amostras já colocadas em `self.l`.
     fn process_chunk(&mut self, n: usize) {
         let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
+        let recording = self.master.recording.load(Ordering::Acquire);
+        if recording {
+            self.rec_raw[..n].copy_from_slice(l);
+        }
         let mut peak_in = 0.0f32;
         for &x in l.iter() {
             peak_in = peak_in.max(x.abs());
@@ -237,6 +251,10 @@ impl Engine {
                 }
             }
         }
+        if recording {
+            self.rec_wet[0][..n].copy_from_slice(l);
+            self.rec_wet[1][..n].copy_from_slice(r);
+        }
         // Looper (grava a guitarra já com efeitos), bateria e metrônomo.
         self.rhythm.process(l, r);
 
@@ -271,6 +289,24 @@ impl Engine {
             r.fill(0.0);
             peak_out = 0.0;
         }
+        if recording {
+            let need = n * crate::recorder::FRAME;
+            if let Ok(mut chunk) = self.rec.write_chunk_uninit(need) {
+                let (a, b) = chunk.as_mut_slices();
+                let mut it = a.iter_mut().chain(b.iter_mut());
+                for i in 0..n {
+                    for v in [self.rec_raw[i], self.rec_wet[0][i], self.rec_wet[1][i], l[i], r[i]] {
+                        if let Some(slot) = it.next() {
+                            slot.write(v);
+                        }
+                    }
+                }
+                // SAFETY: as `need` posições foram escritas acima.
+                unsafe { chunk.commit_all() };
+            } else {
+                self.master.rec_dropped.fetch_add(n as u32, Ordering::Relaxed);
+            }
+        }
         let s = &self.stats;
         s.in_peak.set(s.in_peak.get().max(peak_in));
         s.out_peak.set(s.out_peak.get().max(peak_out));
@@ -280,7 +316,8 @@ impl Engine {
 
 // ---------------------------------------------------------------- dispositivos
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DeviceConfig {
     pub host: String,
     pub input: String,
@@ -411,8 +448,12 @@ pub struct Running {
     pub tuner: Consumer<f32>,
     pub sample_rate: u32,
     pub buffer: Option<u32>,
+    #[allow(dead_code)]
     pub in_channels: u16,
+    #[allow(dead_code)]
     pub out_channels: u16,
+    /// Por último: ao desligar, as streams param antes e a gravação fecha os arquivos.
+    pub recorder: Option<crate::recorder::Recorder>,
 }
 
 impl Running {
@@ -448,6 +489,9 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
     let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
+    let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING);
+    master.recording.store(false, Ordering::Release);
+    let recorder = crate::recorder::Recorder::spawn(rec_cons, sr, master.recording.clone(), master.rec_dropped.clone());
 
     let mut chain = Vec::with_capacity(128);
     chain.extend(slots);
@@ -468,6 +512,9 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         dry: vec![0.0; MAX_BLOCK],
         bypass_mix: 0.0,
         bypass_step: 1.0 / (0.012 * sr as f32),
+        rec: rec_prod,
+        rec_raw: vec![0.0; MAX_BLOCK],
+        rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
     };
 
     #[cfg(windows)]
@@ -485,6 +532,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
             garbage: gb_cons,
             tuner: tu_cons,
             sample_rate: sr,
+            recorder: Some(recorder),
         });
     }
 
@@ -555,6 +603,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         },
         in_channels: ic.channels,
         out_channels: oc.channels,
+        recorder: Some(recorder),
     })
 }
 
@@ -783,6 +832,7 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
     let (_cp, cmd_cons) = RingBuffer::<Cmd>::new(4);
     let (gb_prod, _gc) = RingBuffer::<Slot>::new(4);
     let (tu_prod, _tc) = RingBuffer::<f32>::new(4);
+    let (rec_prod, _rc) = RingBuffer::<f32>::new(4);
     let stats = Arc::new(Stats::default());
     let mut e = Engine {
         slots,
@@ -801,6 +851,9 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         dry: vec![0.0; MAX_BLOCK],
         bypass_mix: 0.0,
         bypass_step: 1.0 / (0.012 * 48000.0),
+        rec: rec_prod,
+        rec_raw: vec![0.0; MAX_BLOCK],
+        rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
     };
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();

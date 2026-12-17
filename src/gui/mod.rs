@@ -1,0 +1,1142 @@
+//! Interface gráfica (egui). Nada aqui roda na thread de áudio.
+//!
+//! Organização da janela, de cima para baixo:
+//! - barra do app: nome, abas de instrumento, preset e configurações;
+//! - faixa de controle, na ordem do sinal: ligar, entrada, ferramentas, saída e
+//!   indicadores;
+//! - área principal: avisos, afinador (opcional), pedaleira e editor do pedal;
+//! - painel de baixo: ritmo, looper e gravação, lado a lado;
+//! - barra de status.
+
+mod board;
+mod deck;
+pub(crate) mod settings_ui;
+mod tuner_ui;
+
+use crate::chain::{build_slot, Instrument, Preset, SlotSpec, VstUi};
+use crate::engine::{self, Cmd, DeviceConfig, DeviceList, Master, Running, Slot, Stats};
+use crate::i18n::{self, tr, trf};
+use crate::params::{gain_to_db, ParamDef, SlotShared};
+use crate::recorder::{Event, Recorder};
+use crate::settings::{Session, Settings};
+use crate::theme::*;
+use crate::tuner::Tuner;
+use crate::widgets::{self, Icon};
+use eframe::egui::{self, vec2, Align, Color32, Layout, RichText, Stroke};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use vst3_host::realtime::RtControl;
+
+pub(crate) struct UiSlot {
+    pub spec: SlotSpec,
+    pub shared: Arc<SlotShared>,
+    pub vst: Option<VstUi>,
+    pub warning: Option<String>,
+    /// Está na cadeia que está tocando agora.
+    pub loaded: bool,
+    pub error: Option<String>,
+}
+
+impl UiSlot {
+    fn idle(spec: SlotSpec) -> Self {
+        let shared = Arc::new(SlotShared::new(spec.kind.defs(), &spec.valores, spec.desligado));
+        Self { spec, shared, vst: None, warning: None, loaded: false, error: None }
+    }
+    fn sync_spec(&mut self) {
+        self.spec.valores = self.shared.values();
+        self.spec.desligado = self.shared.bypassed();
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    General,
+    Audio,
+    Recording,
+    Folders,
+    Shortcuts,
+    About,
+}
+
+pub(crate) enum ToastAction {
+    Reveal(PathBuf),
+    UndoRemove(usize, SlotSpec),
+}
+
+pub(crate) struct Toast {
+    text: String,
+    error: bool,
+    action: Option<ToastAction>,
+    born: Instant,
+}
+
+pub struct App {
+    pub(crate) settings: Settings,
+    saved_settings: Settings,
+    pub(crate) cfg: DeviceConfig,
+    pub(crate) hosts: Vec<String>,
+    pub(crate) devices: Option<DeviceList>,
+    pub(crate) preset: Preset,
+    pub(crate) preset_path: Option<PathBuf>,
+    /// Como o preset estava ao abrir/salvar: para saber se há mudanças não salvas.
+    clean: Option<Preset>,
+    pub(crate) dirty: bool,
+    dirty_checked: Instant,
+    pub(crate) slots: Vec<UiSlot>,
+    pub(crate) master: Arc<Master>,
+    pub(crate) stats: Arc<Stats>,
+    pub(crate) running: Option<Running>,
+    /// Gravações terminando depois que o áudio foi desligado.
+    finishing: Vec<Recorder>,
+    graveyard: Vec<RtControl>,
+    pub(crate) status: String,
+    pub(crate) error: Option<String>,
+    toasts: Vec<Toast>,
+    pub(crate) meter_in: f32,
+    pub(crate) meter_out: f32,
+    pub(crate) cpu: f32,
+    pub(crate) limiting: f32,
+    pub(crate) tuner: Tuner,
+    pub(crate) show_tuner: bool,
+    pub(crate) selected: Option<usize>,
+    pub(crate) settings_open: bool,
+    pub(crate) page: Page,
+    pub(crate) pending_cfg: DeviceConfig,
+    pub(crate) taps: Vec<Instant>,
+    pub(crate) show_editor: bool,
+    pub(crate) patterns: Vec<crate::rhythm::Pattern>,
+    pub(crate) copy_from: usize,
+    pub(crate) show_diag: bool,
+    pub(crate) instrument: Instrument,
+    /// Pedaleiras das outras abas, guardadas enquanto não estão à vista.
+    boards: HashMap<Instrument, (Preset, Option<PathBuf>)>,
+    pub(crate) transpose: i32,
+    pub(crate) last_take: Vec<PathBuf>,
+    pub(crate) drag_from: Option<usize>,
+    title: String,
+    zoom: f32,
+}
+
+impl App {
+    /// `cli`: preset passado na linha de comando (tem prioridade sobre a sessão).
+    pub fn new(cli: Option<(Preset, PathBuf)>) -> Self {
+        let settings = Settings::load();
+        i18n::set_lang(settings.language);
+        let cfg = settings.audio.clone().unwrap_or_default();
+        let master = Arc::new(Master::new(0.0, -6.0));
+        master.limiter.store(settings.limiter, Ordering::Relaxed);
+        master.rhythm.copy_into_custom(&crate::rhythm::builtin_patterns()[1]);
+
+        // Pedaleiras: sessão anterior, se pedido; senão as iniciais de cada instrumento.
+        let mut boards: HashMap<Instrument, (Preset, Option<PathBuf>)> = HashMap::new();
+        let mut instrument = Instrument::Guitarra;
+        if settings.restore_session {
+            if let Some(s) = Session::load() {
+                instrument = s.instrument;
+                for (_, (p, path)) in s.boards {
+                    boards.insert(p.instrumento, (p, path));
+                }
+            }
+        }
+        if let Some(i) = settings.start_instrument {
+            instrument = i;
+        }
+        if let Some((p, path)) = cli {
+            instrument = p.instrumento;
+            boards.insert(p.instrumento, (p, Some(path)));
+        }
+        let (preset, path) = boards.remove(&instrument).unwrap_or_else(|| (instrument.default_preset(), None));
+        let mut tuner = Tuner::new(48000.0);
+        tuner.ref_hz = settings.tuner_ref;
+
+        let mut app = Self {
+            saved_settings: settings.clone(),
+            hosts: engine::host_names(),
+            devices: None,
+            pending_cfg: cfg.clone(),
+            cfg,
+            preset: Preset::default(),
+            preset_path: None,
+            clean: None,
+            dirty: false,
+            dirty_checked: Instant::now(),
+            slots: Vec::new(),
+            master,
+            stats: Arc::new(Stats::default()),
+            running: None,
+            finishing: Vec::new(),
+            graveyard: Vec::new(),
+            status: tr("Parado. Clique em Ligar para começar a tocar.").into(),
+            error: None,
+            toasts: Vec::new(),
+            meter_in: -90.0,
+            meter_out: -90.0,
+            cpu: 0.0,
+            limiting: 0.0,
+            tuner,
+            show_tuner: false,
+            selected: None,
+            settings_open: false,
+            page: Page::General,
+            taps: Vec::new(),
+            show_editor: false,
+            patterns: crate::rhythm::builtin_patterns(),
+            copy_from: 1,
+            show_diag: false,
+            instrument,
+            boards,
+            transpose: 0,
+            last_take: Vec::new(),
+            drag_from: None,
+            title: String::new(),
+            zoom: 0.0,
+            settings,
+        };
+        app.load_preset_with(preset, path, true);
+        app.refresh_devices();
+        if app.settings.auto_start {
+            app.start();
+        }
+        app
+    }
+
+    pub(crate) fn refresh_devices(&mut self) {
+        match engine::list_devices(&self.pending_cfg.host) {
+            Ok(d) => self.devices = Some(d),
+            Err(e) => self.fail(trf("Não consegui listar os dispositivos: {}", &[&format!("{e:#}")])),
+        }
+    }
+
+    // ------------------------------------------------------------ mensagens
+
+    pub(crate) fn notify(&mut self, text: impl Into<String>, action: Option<ToastAction>) {
+        self.toasts.push(Toast { text: text.into(), error: false, action, born: Instant::now() });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub(crate) fn fail(&mut self, text: impl Into<String>) {
+        self.error = Some(text.into());
+    }
+
+    // ------------------------------------------------------------ áudio
+
+    pub(crate) fn start(&mut self) {
+        self.stop();
+        self.error = None;
+        let sr = match engine::resolve_sample_rate(&self.cfg) {
+            Ok(sr) => sr,
+            Err(e) => {
+                self.fail(format!("{e:#}"));
+                return;
+            }
+        };
+        let mut chain = Vec::new();
+        let mut problems = Vec::new();
+        for s in self.slots.iter_mut() {
+            s.sync_spec();
+            match build_slot(&s.spec, sr as f32) {
+                Ok(b) => {
+                    s.shared = b.shared.clone();
+                    s.vst = b.vst;
+                    s.warning = b.warning;
+                    s.loaded = true;
+                    s.error = None;
+                    chain.push(Slot { proc: b.proc, shared: b.shared });
+                }
+                Err(e) => {
+                    s.loaded = false;
+                    s.error = Some(format!("{e:#}"));
+                    problems.push(board::pedal_name(&s.spec.kind));
+                }
+            }
+        }
+        self.stats = Arc::new(Stats::default());
+        match engine::start(&self.cfg, sr, chain, self.master.clone(), self.stats.clone()) {
+            Ok(r) => {
+                self.tuner = Tuner::new(r.sample_rate as f32);
+                self.tuner.ref_hz = self.settings.tuner_ref;
+                self.status = tr("Tocando.").into();
+                self.running = Some(r);
+                if !problems.is_empty() {
+                    self.fail(trf("Não carregou: {}", &[&problems.join(", ")]));
+                }
+            }
+            Err(e) => {
+                self.fail(trf("Não consegui abrir a placa de som: {}", &[&format!("{e:#}")]));
+                self.release_plugins();
+            }
+        }
+    }
+
+    pub(crate) fn stop(&mut self) {
+        if let Some(mut r) = self.running.take() {
+            // A gravação em andamento fecha os arquivos sozinha; a mensagem chega depois.
+            if let Some(rec) = r.recorder.take() {
+                rec.stop();
+                self.finishing.push(rec);
+            }
+            drop(r);
+            self.status = tr("Parado.").into();
+        }
+        self.release_plugins();
+    }
+
+    /// Libera os plugins VST3 na thread que os criou (esta), depois das streams.
+    fn release_plugins(&mut self) {
+        for s in self.slots.iter_mut() {
+            s.sync_spec();
+            if let Some(mut v) = s.vst.take() {
+                v.control.service_teardown();
+            }
+            s.loaded = false;
+        }
+        for mut c in self.graveyard.drain(..) {
+            c.service_teardown();
+        }
+    }
+
+    fn engine_index(&self, i: usize) -> usize {
+        self.slots[..i].iter().filter(|s| s.loaded).count()
+    }
+
+    pub(crate) fn send(&mut self, cmd: Cmd) {
+        if let Some(r) = self.running.as_mut() {
+            if r.cmds.push(cmd).is_err() {
+                self.fail(tr("Fila de comandos cheia; tente de novo."));
+            }
+        }
+    }
+
+    pub(crate) fn recorder(&self) -> Option<&Recorder> {
+        self.running.as_ref().and_then(|r| r.recorder.as_ref())
+    }
+
+    pub(crate) fn is_recording(&self) -> bool {
+        self.recorder().is_some_and(|r| r.status.recording.load(Ordering::Relaxed))
+    }
+
+    // ------------------------------------------------------------ pedais
+
+    pub(crate) fn insert_slot(&mut self, idx: usize, spec: SlotSpec) {
+        let mut ui = UiSlot::idle(spec);
+        let idx = idx.min(self.slots.len());
+        if let Some(sr) = self.running.as_ref().map(|r| r.sample_rate) {
+            match build_slot(&ui.spec, sr as f32) {
+                Ok(b) => {
+                    ui.shared = b.shared.clone();
+                    ui.vst = b.vst;
+                    ui.warning = b.warning;
+                    ui.loaded = true;
+                    let ei = self.engine_index(idx);
+                    self.send(Cmd::Insert(ei, Slot { proc: b.proc, shared: b.shared }));
+                }
+                Err(e) => {
+                    self.fail(format!("{e:#}"));
+                    return;
+                }
+            }
+        }
+        self.slots.insert(idx, ui);
+        self.selected = Some(idx);
+    }
+
+    pub(crate) fn add_slot(&mut self, spec: SlotSpec) {
+        use crate::chain::SlotKind;
+        use crate::dsp::effects::BuiltinKind::*;
+        // Pitch e pré de microfone soam melhor com o sinal limpo: entram no começo.
+        let first = matches!(spec.kind, SlotKind::Nativo { efeito: Pitch | MicPre | AutoTune });
+        let idx = if first { 0 } else { self.slots.len() };
+        self.insert_slot(idx, spec);
+    }
+
+    pub(crate) fn remove_slot(&mut self, i: usize) {
+        if self.slots[i].loaded {
+            let ei = self.engine_index(i);
+            self.send(Cmd::Remove(ei));
+        }
+        self.selected = match self.selected {
+            Some(sel) if sel == i => None,
+            Some(sel) if sel > i => Some(sel - 1),
+            other => other,
+        };
+        let mut s = self.slots.remove(i);
+        s.sync_spec();
+        let name = board::pedal_name(&s.spec.kind);
+        if let Some(v) = s.vst.take() {
+            self.graveyard.push(v.control);
+        }
+        self.notify(trf("{} removido.", &[&name]), Some(ToastAction::UndoRemove(i, s.spec)));
+    }
+
+    /// Leva o pedal `from` para a posição `to` (índices da lista atual).
+    pub(crate) fn move_slot(&mut self, from: usize, to: usize) {
+        let n = self.slots.len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        let loaded = self.slots[from].loaded;
+        let ei_from = self.engine_index(from);
+        let s = self.slots.remove(from);
+        self.slots.insert(to, s);
+        if loaded {
+            let ei_to = self.engine_index(to);
+            if ei_from != ei_to {
+                self.send(Cmd::Move(ei_from, ei_to));
+            }
+        }
+        self.selected = Some(to);
+    }
+
+    // ------------------------------------------------------------ medições
+
+    fn poll(&mut self) {
+        let stats = self.stats.clone();
+        let decay = |cur: f32, new_db: f32| if new_db > cur { new_db } else { (cur - 1.5).max(new_db) };
+        self.meter_in = decay(self.meter_in, gain_to_db(stats.in_peak.get()));
+        self.meter_out = decay(self.meter_out, gain_to_db(stats.out_peak.get()));
+        stats.in_peak.set(0.0);
+        stats.out_peak.set(0.0);
+        self.cpu = self.cpu * 0.8 + stats.cpu.get() * 0.2;
+        stats.cpu.set(0.0);
+        self.limiting = -gain_to_db(stats.limit_gain.get().max(1e-6));
+        stats.limit_gain.set(1.0);
+
+        let mut freed = false;
+        if let Some(r) = self.running.as_mut() {
+            while let Ok(slot) = r.garbage.pop() {
+                drop(slot);
+                freed = true;
+            }
+            let mut buf = Vec::new();
+            while let Ok(x) = r.tuner.pop() {
+                buf.push(x);
+            }
+            if self.show_tuner {
+                self.tuner.push(buf);
+                self.tuner.analyze();
+            }
+        }
+        if freed {
+            self.graveyard.retain_mut(|c| !c.service_teardown());
+        }
+        if self.stats.stream_error.swap(false, Ordering::Relaxed) {
+            self.fail(tr("A placa de som parou de responder (desconectada?). Clique em Ligar de novo."));
+        }
+        self.master.tuner.store(self.show_tuner && self.running.is_some(), Ordering::Relaxed);
+
+        // Gravações: avisos de arquivo salvo (inclusive as que terminaram após desligar).
+        let mut events = Vec::new();
+        if let Some(rec) = self.recorder() {
+            while let Some(e) = rec.poll() {
+                events.push(e);
+            }
+        }
+        self.finishing.retain(|rec| {
+            let mut done = false;
+            while let Some(e) = rec.poll() {
+                done = true;
+                events.push(e);
+            }
+            !done && rec.busy()
+        });
+        for e in events {
+            match e {
+                Event::Saved(paths) => {
+                    let name = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
+                    let first = paths.first().cloned();
+                    self.last_take = paths;
+                    self.notify(trf("Gravação salva: {}", &[&name]), first.map(ToastAction::Reveal));
+                }
+                Event::Failed(msg) => self.fail(trf("A gravação falhou: {}", &[&msg])),
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ presets
+
+    pub(crate) fn current_preset(&mut self) -> Preset {
+        for s in self.slots.iter_mut() {
+            s.sync_spec();
+        }
+        Preset {
+            nome: self.preset.nome.clone(),
+            instrumento: self.instrument,
+            canal_entrada: Some(self.cfg.input_channel),
+            transposicao: self.transpose,
+            ganho_entrada_db: self.master.in_gain_db.get(),
+            volume_saida_db: self.master.out_gain_db.get(),
+            blocos: self.slots.iter().map(|s| s.spec.clone()).collect(),
+            ritmo: Some(crate::chain::RhythmPreset::capture(&self.master.rhythm)),
+        }
+    }
+
+    pub(crate) fn load_preset(&mut self, p: Preset, path: Option<PathBuf>) {
+        self.load_preset_with(p, path, true);
+    }
+
+    /// Troca de aba: guarda a pedaleira atual e mostra a do outro instrumento.
+    /// O ritmo não muda (é compartilhado entre as abas).
+    pub(crate) fn switch_instrument(&mut self, to: Instrument) {
+        if to == self.instrument {
+            return;
+        }
+        let current = self.current_preset();
+        let clean = self.clean.take();
+        self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+        let (next, path) = self.boards.remove(&to).unwrap_or_else(|| (to.default_preset(), None));
+        self.instrument = to;
+        self.load_preset_with(next, path, false);
+        let _ = clean;
+        self.save_session();
+    }
+
+    fn load_preset_with(&mut self, p: Preset, path: Option<PathBuf>, apply_rhythm: bool) {
+        // Com o áudio ligado e a mesma entrada, troca os pedais sem reiniciar a
+        // placa: o som não corta e a gravação continua.
+        let hot = self.running.is_some() && p.canal_entrada.is_none_or(|c| c == self.cfg.input_channel);
+        let was_running = self.running.is_some();
+        if hot {
+            let loaded = self.slots.iter().filter(|s| s.loaded).count();
+            for _ in 0..loaded {
+                self.send(Cmd::Remove(0));
+            }
+            for mut s in std::mem::take(&mut self.slots) {
+                if let Some(v) = s.vst.take() {
+                    self.graveyard.push(v.control);
+                }
+            }
+        } else {
+            self.stop();
+        }
+        if p.instrumento != self.instrument {
+            // Um preset de outro instrumento abre na aba dele.
+            let current = self.current_preset();
+            self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+            self.instrument = p.instrumento;
+        }
+        if let Some(ch) = p.canal_entrada {
+            self.cfg.input_channel = ch;
+        }
+        self.transpose = p.transposicao;
+        self.master.in_gain_db.set(p.ganho_entrada_db);
+        self.master.out_gain_db.set(p.volume_saida_db);
+        if apply_rhythm {
+            if let Some(r) = &p.ritmo {
+                r.apply(&self.master.rhythm);
+            }
+        }
+        self.slots = Vec::new();
+        if hot {
+            for spec in p.blocos.iter().cloned() {
+                let i = self.slots.len();
+                self.insert_slot(i, spec.clone());
+                if self.slots.len() == i {
+                    // Não carregou (arquivo sumido, plugin com defeito): fica na lista com o erro.
+                    let mut ui = UiSlot::idle(spec);
+                    ui.error = self.error.take();
+                    self.slots.push(ui);
+                }
+            }
+        } else {
+            self.slots = p.blocos.iter().cloned().map(UiSlot::idle).collect();
+        }
+        self.selected = None;
+        self.preset = p;
+        self.preset_path = path;
+        self.clean = Some(self.current_preset());
+        self.dirty = false;
+        if was_running && !hot {
+            self.start();
+        }
+    }
+
+    pub(crate) fn save_to(&mut self, p: PathBuf) {
+        let pr = self.current_preset();
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        match pr.save(&p) {
+            Ok(()) => {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.notify(trf("Preset salvo: {}", &[&name]), Some(ToastAction::Reveal(p.clone())));
+                self.settings.push_recent(p.clone());
+                self.preset_path = Some(p);
+                self.clean = Some(pr);
+                self.dirty = false;
+            }
+            Err(e) => self.fail(format!("{e:#}")),
+        }
+    }
+
+    pub(crate) fn save(&mut self) {
+        match self.preset_path.clone() {
+            Some(p) => self.save_to(p),
+            None => self.save_as(),
+        }
+    }
+
+    pub(crate) fn save_as(&mut self) {
+        let folder = self.settings.folders.presets.clone();
+        let _ = std::fs::create_dir_all(&folder);
+        if let Some(p) = rfd::FileDialog::new()
+            .add_filter(tr("Preset do Corrosion"), &["json"])
+            .set_directory(&folder)
+            .set_file_name(format!("{}.json", self.preset.nome))
+            .save_file()
+        {
+            self.save_to(p);
+        }
+    }
+
+    pub(crate) fn open_dialog(&mut self) {
+        let folder = self.settings.folders.presets.clone();
+        let mut dlg = rfd::FileDialog::new().add_filter(tr("Preset do Corrosion"), &["json"]);
+        if folder.exists() {
+            dlg = dlg.set_directory(&folder);
+        }
+        if let Some(p) = dlg.pick_file() {
+            self.open_path(p);
+        }
+    }
+
+    pub(crate) fn open_path(&mut self, p: PathBuf) {
+        match Preset::load(&p) {
+            Ok(pr) => {
+                self.settings.push_recent(p.clone());
+                self.load_preset(pr, Some(p));
+            }
+            Err(e) => {
+                self.settings.recent_presets.retain(|x| *x != p);
+                self.fail(format!("{e:#}"));
+            }
+        }
+    }
+
+    pub(crate) fn save_session(&mut self) {
+        if !self.settings.restore_session {
+            return;
+        }
+        let mut s = Session { instrument: self.instrument, boards: Default::default() };
+        let current = self.current_preset();
+        s.boards.insert(self.instrument.slug().into(), (current, self.preset_path.clone()));
+        for (i, (p, path)) in &self.boards {
+            s.boards.insert(i.slug().into(), (p.clone(), path.clone()));
+        }
+        if let Err(e) = s.save() {
+            eprintln!("não salvei a sessão: {e:#}");
+        }
+    }
+
+    // ------------------------------------------------------------ gravação
+
+    pub(crate) fn toggle_recording(&mut self) {
+        let Some(rec) = self.recorder() else {
+            self.fail(tr("Ligue o áudio para gravar."));
+            return;
+        };
+        if rec.status.recording.load(Ordering::Relaxed) {
+            rec.stop();
+            return;
+        }
+        if rec.status.converting.load(Ordering::Relaxed) {
+            self.notify(tr("Aguarde: a gravação anterior ainda está sendo convertida."), None);
+            return;
+        }
+        let base = format!("{} {}", tr(self.instrument.label()), chrono::Local::now().format("%Y-%m-%d %Hh%M %Ss"));
+        let folder = self.settings.folders.recordings.clone();
+        match rec.start(&self.settings.recording, &folder, &base) {
+            Ok(()) => {
+                if self.settings.recording.start_rhythm {
+                    self.master.rhythm.running.store(true, Ordering::Relaxed);
+                }
+            }
+            Err(e) => self.fail(format!("{e:#}")),
+        }
+    }
+
+    // ------------------------------------------------------------ desenho
+
+    fn ui_header(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.set_min_height(44.0);
+            ui.label(RichText::new("Corrosion").font(display(26.0)).color(INK));
+            ui.add_space(18.0);
+
+            // Abas de instrumento: cada uma com a sua pedaleira.
+            let mut switch_to = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (n, inst) in Instrument::ALL.into_iter().enumerate() {
+                    let sel = inst == self.instrument;
+                    let text = RichText::new(tr(inst.label())).font(display(16.0)).color(if sel { INK } else { INK_MUTED });
+                    let b = egui::Button::new(text).fill(if sel { PLATE_HI } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(86.0, 32.0)).corner_radius(6);
+                    let r = ui.add(b).on_hover_text(trf("Pedaleira de {} (Ctrl+{})", &[&tr(inst.label()).to_lowercase(), &(n + 1)]));
+                    if sel {
+                        let y = r.rect.bottom() + 3.0;
+                        ui.painter().line_segment([egui::pos2(r.rect.left() + 12.0, y), egui::pos2(r.rect.right() - 12.0, y)], Stroke::new(2.0_f32, PATINA));
+                    }
+                    if r.clicked() && !sel {
+                        switch_to = Some(inst);
+                    }
+                }
+            });
+            if let Some(to) = switch_to {
+                self.switch_instrument(to);
+            }
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::icon_button(ui, Icon::Gear, tr("Configurações"), None, INK).on_hover_text(tr("Idioma, placa de som, gravação, pastas e atalhos (Ctrl+,)")).clicked() {
+                    self.pending_cfg = self.cfg.clone();
+                    self.settings_open = true;
+                }
+                ui.add_space(8.0);
+                self.ui_preset_menu(ui);
+                widgets::caption(ui, "Preset");
+            });
+        });
+    }
+
+    fn ui_preset_menu(&mut self, ui: &mut egui::Ui) {
+        let name = if self.dirty { format!("{} •", self.preset.nome) } else { self.preset.nome.clone() };
+        let btn = egui::Button::new(RichText::new(name).font(display(17.0))).min_size(vec2(180.0, 32.0)).corner_radius(6);
+        let mut action: Option<&str> = None;
+        let mut open_recent: Option<PathBuf> = None;
+        let resp = egui::containers::menu::MenuButton::from_button(btn).ui(ui, |ui| {
+            ui.set_min_width(260.0);
+            widgets::caption(ui, "Nome do preset");
+            ui.add(egui::TextEdit::singleline(&mut self.preset.nome).desired_width(240.0));
+            ui.separator();
+            if ui.add(egui::Button::new(tr("Salvar")).shortcut_text("Ctrl+S")).clicked() {
+                action = Some("save");
+                ui.close();
+            }
+            if ui.button(tr("Salvar como…")).clicked() {
+                action = Some("save_as");
+                ui.close();
+            }
+            if ui.add(egui::Button::new(tr("Abrir…")).shortcut_text("Ctrl+O")).clicked() {
+                action = Some("open");
+                ui.close();
+            }
+            if !self.settings.recent_presets.is_empty() {
+                ui.menu_button(tr("Abertos recentemente"), |ui| {
+                    for p in &self.settings.recent_presets {
+                        let label = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        if ui.button(label).on_hover_text(p.display().to_string()).clicked() {
+                            open_recent = Some(p.clone());
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            if ui.add(egui::Button::new(tr("Pedaleira vazia"))).on_hover_text(tr("Começa sem nenhum pedal")).clicked() {
+                action = Some("empty");
+                ui.close();
+            }
+            if ui.button(trf("Pedaleira inicial de {}", &[&tr(self.instrument.label()).to_lowercase()])).clicked() {
+                action = Some("default");
+                ui.close();
+            }
+        });
+        let tip = match &self.preset_path {
+            Some(p) => p.display().to_string(),
+            None => tr("Ainda não foi salvo em arquivo").to_string(),
+        };
+        let tip = if self.dirty { format!("{tip}\n{}", tr("Há mudanças não salvas.")) } else { tip };
+        resp.0.on_hover_text(tip);
+        match action {
+            Some("save") => self.save(),
+            Some("save_as") => self.save_as(),
+            Some("open") => self.open_dialog(),
+            Some("empty") => {
+                let p = Preset { nome: tr("Novo").into(), instrumento: self.instrument, blocos: vec![], ritmo: None, ..self.instrument.default_preset() };
+                self.load_preset(p, None);
+            }
+            Some("default") => self.load_preset(Preset { ritmo: None, ..self.instrument.default_preset() }, None),
+            _ => {}
+        }
+        if let Some(p) = open_recent {
+            self.open_path(p);
+        }
+    }
+
+    /// Faixa de controle, na ordem do sinal.
+    fn ui_strip(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.set_min_height(56.0);
+            let running = self.running.is_some();
+            let (txt, fill, fg) = if running { (tr("Desligar"), PLATE_HI, INK) } else { (tr("Ligar"), PATINA, BG) };
+            if widgets::icon_button(ui, Icon::Power, txt, Some(fill), fg)
+                .on_hover_text(if running { tr("Para o áudio") } else { tr("Abre a placa de som e começa a tocar") })
+                .clicked()
+            {
+                if running {
+                    self.stop();
+                } else {
+                    self.start();
+                }
+            }
+            ui.add_space(14.0);
+            ui.separator();
+
+            // Entrada
+            const IN_DEF: ParamDef = ParamDef::lin("Ganho", -24.0, 24.0, 0.0, "dB");
+            const OUT_DEF: ParamDef = ParamDef::lin("Volume", -60.0, 36.0, -6.0, "dB");
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                widgets::caption(ui, "Entrada");
+                widgets::led_meter(ui, self.meter_in, 118.0).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
+            });
+            let mut ig = self.master.in_gain_db.get();
+            if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA).changed() {
+                self.master.in_gain_db.set(ig);
+            }
+            ui.separator();
+
+            // Ferramentas
+            if chip(ui, self.show_tuner, tr("Afinador"), PATINA).on_hover_text(tr("Mostra o afinador (T)")).clicked() {
+                self.show_tuner = !self.show_tuner;
+            }
+            let direct = self.master.bypass_all.load(Ordering::Relaxed);
+            if chip(ui, direct, tr("Som direto"), BRASS).on_hover_text(tr("Desliga todos os pedais de uma vez; ritmo e looper continuam (B)")).clicked() {
+                self.master.bypass_all.store(!direct, Ordering::Relaxed);
+            }
+            let mute = self.master.mute.load(Ordering::Relaxed);
+            if chip(ui, mute, tr("Mudo"), SIGNAL).on_hover_text(tr("Silencia a saída (M)")).clicked() {
+                self.master.mute.store(!mute, Ordering::Relaxed);
+            }
+            if ui.add_enabled(running, egui::Button::new(tr("Cortar caudas"))).on_hover_text(tr("Silencia delays e reverbs na hora")).clicked() {
+                self.send(Cmd::ResetAll);
+            }
+            ui.separator();
+
+            // Saída
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                widgets::caption(ui, "Saída");
+                widgets::led_meter(ui, self.meter_out, 118.0);
+            });
+            let mut og = self.master.out_gain_db.get();
+            if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 30.0, PATINA).changed() {
+                self.master.out_gain_db.set(og);
+            }
+
+            ui.separator();
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if let Some(r) = &self.running {
+                let cb = self.stats.callback_frames.load(Ordering::Relaxed);
+                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), tr("latência"), INK)
+                    .on_hover_text(tr("Entrada + saída + margem. O conversor da placa soma 1 a 2 ms."));
+                let cpu_col = if self.cpu > 0.8 { SIGNAL } else if self.cpu > 0.5 { BRASS } else { INK };
+                readout(ui, &format!("{:.0}%", self.cpu * 100.0), tr("processamento"), cpu_col)
+                    .on_hover_text(tr("Quanto do tempo de cada bloco de áudio o processamento usa. Acima de 100% o som estala."));
+                let x = self.stats.failures();
+                let col = if x > 0 { BRASS } else { INK_MUTED };
+                if readout(ui, &x.to_string(), tr("falhas"), col).on_hover_text(tr("Cortes no áudio. Clique para ver o diagnóstico.")).clicked() {
+                    self.show_diag = true;
+                }
+                if self.limiting > 0.5 {
+                    readout(ui, &format!("−{:.0} dB", self.limiting), tr("limitador"), BRASS).on_hover_text(tr("O limitador de proteção está segurando o volume. Baixe o volume de saída."));
+                }
+            } else {
+                ui.label(RichText::new(tr("Áudio desligado")).color(INK_MUTED));
+            }
+            if self.is_recording() {
+                let rec = self.recorder().unwrap();
+                let secs = rec.status.frames.load(Ordering::Relaxed) as f32 / rec.sample_rate as f32;
+                let blink = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
+                if readout(ui, &clock(secs), tr("gravando"), if blink { SIGNAL } else { dim(SIGNAL, 0.6) }).on_hover_text(tr("Clique para parar a gravação (R)")).clicked() {
+                    self.toggle_recording();
+                }
+            }
+        });
+    }
+
+    fn ui_status(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.set_min_height(22.0);
+            ui.label(RichText::new(&self.status).small().color(INK_MUTED));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(INK_MUTED));
+                if let Some(r) = &self.running {
+                    let buf = self.stats.callback_frames.load(Ordering::Relaxed);
+                    let mut info = format!("{} kHz · {} {} · {}", r.sample_rate as f32 / 1000.0, buf, tr("amostras"), self.cfg.host);
+                    if let Some(n) = &r.note {
+                        info = format!("{info} · {n}");
+                    }
+                    ui.label(RichText::new(info).small().color(INK_MUTED));
+                } else {
+                    ui.label(RichText::new(trf("{} · {}", &[&self.cfg.host, &short(&self.cfg.output, 40)])).small().color(INK_MUTED));
+                }
+            });
+        });
+    }
+
+    fn ui_error_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(e) = self.error.clone() else { return };
+        egui::Frame::new().fill(dim(SIGNAL, 0.16)).stroke(Stroke::new(1.0_f32, dim(SIGNAL, 0.6))).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(e).color(INK));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(tr("Dispensar")).clicked() {
+                        self.error = None;
+                    }
+                });
+            });
+        });
+        ui.add_space(8.0);
+    }
+
+    fn ui_toasts(&mut self, ctx: &egui::Context) {
+        self.toasts.retain(|t| t.born.elapsed() < Duration::from_secs(if t.action.is_some() { 9 } else { 5 }));
+        if self.toasts.is_empty() {
+            return;
+        }
+        let mut act: Option<usize> = None;
+        let mut close: Option<usize> = None;
+        egui::Area::new(egui::Id::new("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-18.0, -170.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            for (i, t) in self.toasts.iter().enumerate() {
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0_f32, if t.error { SIGNAL } else { PATINA }))
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.horizontal(|ui| {
+                            ui.label(&t.text);
+                            match &t.action {
+                                Some(ToastAction::Reveal(_)) => {
+                                    if ui.button(tr("Mostrar na pasta")).clicked() {
+                                        act = Some(i);
+                                    }
+                                }
+                                Some(ToastAction::UndoRemove(..)) => {
+                                    if ui.button(tr("Desfazer")).clicked() {
+                                        act = Some(i);
+                                    }
+                                }
+                                None => {}
+                            }
+                            let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
+                            widgets::paint_icon(ui.painter(), Icon::Close, r.center(), 16.0, if resp.hovered() { INK } else { INK_MUTED });
+                            if resp.on_hover_text(tr("Fechar")).clicked() {
+                                close = Some(i);
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+        });
+        if let Some(i) = act {
+            let t = self.toasts.remove(i);
+            match t.action {
+                Some(ToastAction::Reveal(p)) => reveal(&p),
+                Some(ToastAction::UndoRemove(idx, spec)) => self.insert_slot(idx, spec),
+                None => {}
+            }
+        } else if let Some(i) = close {
+            self.toasts.remove(i);
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        let cmd = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::S))) {
+            self.save();
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::O))) {
+            self.open_dialog();
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&cmd(Key::Comma))) {
+            self.pending_cfg = self.cfg.clone();
+            self.settings_open = true;
+        }
+        for (n, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4].into_iter().enumerate() {
+            if ctx.input_mut(|i| i.consume_shortcut(&cmd(k))) {
+                self.switch_instrument(Instrument::ALL[n]);
+            }
+        }
+        if ctx.egui_wants_keyboard_input() || self.settings_open {
+            return;
+        }
+        let pressed = |k| ctx.input(|i| i.key_pressed(k) && i.modifiers.is_none());
+        if pressed(Key::Space) && self.running.is_some() {
+            self.master.rhythm.loop_cmd.store(crate::rhythm::CMD_MAIN, Ordering::Relaxed);
+        }
+        if pressed(Key::R) {
+            self.toggle_recording();
+        }
+        if pressed(Key::T) {
+            self.show_tuner = !self.show_tuner;
+        }
+        if pressed(Key::B) {
+            let b = &self.master.bypass_all;
+            b.store(!b.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        if pressed(Key::M) {
+            let m = &self.master.mute;
+            m.store(!m.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        if pressed(Key::P) && self.running.is_some() {
+            let r = &self.master.rhythm.running;
+            r.store(!r.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        if let Some(i) = self.selected.filter(|&i| i < self.slots.len()) {
+            if pressed(Key::Delete) {
+                self.remove_slot(i);
+            } else if ctx.input(|x| x.key_pressed(Key::ArrowLeft) && x.modifiers.ctrl) && i > 0 {
+                self.move_slot(i, i - 1);
+            } else if ctx.input(|x| x.key_pressed(Key::ArrowRight) && x.modifiers.ctrl) && i + 1 < self.slots.len() {
+                self.move_slot(i, i + 1);
+            } else if pressed(Key::Escape) {
+                self.selected = None;
+            }
+        }
+    }
+
+    /// Guarda as configurações quando algo muda.
+    fn persist_settings(&mut self, ctx: &egui::Context) {
+        if self.settings != self.saved_settings {
+            if self.settings.language != self.saved_settings.language {
+                i18n::set_lang(self.settings.language);
+            }
+            self.master.limiter.store(self.settings.limiter, Ordering::Relaxed);
+            self.tuner.ref_hz = self.settings.tuner_ref;
+            if let Err(e) = self.settings.save() {
+                self.fail(trf("Não consegui salvar as configurações: {}", &[&format!("{e:#}")]));
+            }
+            self.saved_settings = self.settings.clone();
+        }
+        if (self.zoom - self.settings.ui_scale).abs() > 1e-3 {
+            self.zoom = self.settings.ui_scale;
+            ctx.set_zoom_factor(self.zoom);
+        }
+    }
+
+    fn update_title(&mut self, ctx: &egui::Context) {
+        if self.dirty_checked.elapsed() > Duration::from_millis(400) {
+            self.dirty_checked = Instant::now();
+            let cur = self.current_preset();
+            self.dirty = self.clean.as_ref().is_some_and(|c| *c != cur);
+        }
+        let title = format!("{}{} · {} · Corrosion", self.preset.nome, if self.dirty { " •" } else { "" }, tr(self.instrument.label()));
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+}
+
+/// Botão de liga/desliga com moldura: aceso na cor `on_col` quando ligado.
+fn chip(ui: &mut egui::Ui, on: bool, text: &str, on_col: Color32) -> egui::Response {
+    let fg = if on { BG } else { INK };
+    let b = egui::Button::new(RichText::new(text).color(fg))
+        .fill(if on { on_col } else { PLATE })
+        .stroke(Stroke::new(1.0_f32, if on { on_col } else { PLATE_HI }))
+        .min_size(vec2(0.0, 30.0))
+        .corner_radius(6);
+    ui.add(b)
+}
+
+pub(crate) fn readout(ui: &mut egui::Ui, value: &str, label: &str, col: Color32) -> egui::Response {
+    let r = ui
+        .vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add(egui::Label::new(RichText::new(value).font(display(19.0)).color(col)).extend());
+            ui.add(egui::Label::new(RichText::new(label).small().color(INK_MUTED)).extend());
+        })
+        .response;
+    ui.interact(r.rect, r.id.with("click"), egui::Sense::click())
+}
+
+pub(crate) fn clock(secs: f32) -> String {
+    let s = secs.max(0.0) as u32;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{:02}:{:02}", s / 60, s % 60)
+    }
+}
+
+pub(crate) fn short(s: &str, max: usize) -> String {
+    if s.chars().count() > max {
+        format!("{}…", s.chars().take(max - 1).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}
+
+/// Abre o gerenciador de arquivos mostrando o arquivo (ou a pasta).
+pub(crate) fn reveal(p: &Path) {
+    let r = if cfg!(windows) {
+        if p.is_file() {
+            std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn()
+        } else {
+            std::process::Command::new("explorer").arg(p).spawn()
+        }
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(if p.is_file() { "-R" } else { "" }).arg(p).spawn()
+    } else {
+        let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
+        std::process::Command::new("xdg-open").arg(dir).spawn()
+    };
+    if let Err(e) = r {
+        eprintln!("não consegui abrir {}: {e}", p.display());
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll();
+        self.persist_settings(&ctx);
+        self.shortcuts(&ctx);
+        egui::Panel::top("header")
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 18, right: 18, top: 8, bottom: 6 }))
+            .show_inside(ui, |ui| self.ui_header(ui));
+        egui::Panel::top("strip")
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 4)).stroke(Stroke::new(1.0_f32, PLATE)))
+            .show_inside(ui, |ui| self.ui_strip(ui));
+        egui::Panel::bottom("status")
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(18, 3)))
+            .show_inside(ui, |ui| self.ui_status(ui));
+        egui::Panel::bottom("deck")
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 10)).stroke(Stroke::new(1.0_f32, PLATE)))
+            .show_inside(ui, |ui| self.ui_deck(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 12)))
+            .show_inside(ui, |ui| {
+                self.ui_error_banner(ui);
+                if self.show_tuner {
+                    self.ui_tuner(ui);
+                }
+                self.ui_board(ui);
+                self.ui_inspector(ui);
+            });
+        self.ui_settings(&ctx);
+        self.ui_editor(&ctx);
+        self.ui_diag_window(&ctx);
+        self.ui_toasts(&ctx);
+        self.update_title(&ctx);
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_session();
+        let _ = self.settings.save();
+        self.stop();
+        // Espera as gravações terminarem de salvar (e converter), até 60 s.
+        let t0 = Instant::now();
+        while self.finishing.iter().any(|r| r.busy()) && t0.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}

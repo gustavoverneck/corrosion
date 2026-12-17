@@ -1,8 +1,8 @@
-# Corrosion 🎸
+# Corrosion
 
 ![Interface do Corrosion](docs/interface.png)
 
-Rig de guitarra em tempo real escrito em Rust: você liga a guitarra na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**.
+Pedaleira, amplificador e pequeno estúdio em tempo real, escrito em Rust: você liga a **guitarra**, o **baixo**, o **microfone** ou o **sax** na placa de som e toca pelo PC, com **amps NAM**, **caixas por IR**, **plugins VST3** e efeitos nativos, tudo com foco em **baixa latência**. Dá para **gravar** direto no app, em WAV, FLAC ou MP3.
 
 ## Download (Windows)
 
@@ -21,11 +21,11 @@ Baixe o `.exe` na página [Releases](../../releases):
 | **`.wav`** (IR) | caixa/gabinete, microfonação | Padrão universal de IR de caixa. Mono ou estéreo, 16/24/32 bits ou float, qualquer taxa (é reamostrada na carga). |
 | **`.vst3`** | qualquer efeito de terceiros | O formato de plugin mais usado no Windows e no Linux. Funciona com reverbs, delays, compressores e até sims de amp comerciais. |
 
-Também tem **metrônomo**, **bateria** com 13 ritmos prontos e 4 kits (três deles gravados de baterias reais), um editor para **criar o seu próprio ritmo**, e um **looper** com camadas.
+Também tem **metrônomo**, **bateria** com 13 ritmos prontos e 4 kits (três deles gravados de baterias reais), um editor para **criar o seu próprio ritmo**, um **looper** com camadas e um **gravador**.
 
-Efeitos nativos (sem arquivo): **Afinação (pitch shifter)** para tocar em Eb, D, C… sem mexer nas tarraxas, Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong) e Reverb.
+Efeitos nativos (sem arquivo): **Afinação (pitch shifter)** para tocar em Eb, D, C… sem mexer nas tarraxas, Noise Gate, Compressor, Drive (overdrive/distorção/fuzz com anti-aliasing ADAA), Equalizador paramétrico, Caixa simples (filtros), Chorus, Delay (com ping-pong), Reverb (sala, hall, plate), **Amp de baixo**, **Octaver**, **Envelope filter**, **Afinação automática** (autotune), **De-esser**, Pré de microfone, Harmonia, Dobrador e Rádio/Lo-fi.
 
-Extras: afinador cromático, medidores de entrada/saída, medidor de carga do DSP, limitador de proteção na saída, presets em JSON.
+Extras: afinador cromático (com as cordas soltas de guitarra e baixo e Lá de referência ajustável), medidores de entrada/saída, medidor de carga do DSP, limitador de proteção na saída, presets em JSON, interface em **português ou inglês**.
 
 ## Como compilar
 
@@ -58,32 +58,79 @@ Com PipeWire, rode com `pw-jack ./target/release/corrosion` e escolha o driver J
 
 ## Como usar
 
-1. Clique em **Placa de som** (canto superior direito): escolha driver, entrada, o **canal onde o instrumento está ligado**, saída, taxa (**48000 Hz**, a taxa da maioria dos `.nam`) e buffer (comece com 128; desça para 64 ou 32 se o PC aguentar). Clique em **Aplicar**.
-2. Clique em **Ligar**.
-3. A cadeia aparece como uma **pedaleira**: o sinal vai da Entrada, à esquerda, até a Saída, à direita. Use **Adicionar** para colocar um amp NAM, uma caixa por IR, um plugin VST3 ou um efeito do Corrosion.
-4. Gire os knobs arrastando para cima ou para baixo, ou com a roda do mouse. **Shift** dá ajuste fino e **duplo clique** volta ao valor padrão. O footswitch liga e desliga o pedal.
-5. O footswitch da **Entrada** liga o **som direto**: desliga todos os pedais de uma vez para ouvir a guitarra sem efeitos (a troca é suave, sem estalo; ritmo e looper continuam). O afinador sempre usa o som direto da guitarra, com ou sem efeitos.
-6. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, e também para mover ou remover o pedal.
-7. Ajuste o **Ganho** (no topo) para o medidor de entrada chegar perto do amarelo nas palhetadas fortes. O **Volume** vai até +36 dB; o limitador de proteção (na janela da placa de som) segura picos acima de −1 dBFS.
-8. **Salvar** guarda tudo num `.json`. Caminhos relativos no preset valem a partir da pasta do próprio preset.
+1. Abra **Configurações** (canto superior direito, ou Ctrl+,) e vá em **Áudio**: escolha driver, entrada, o **canal onde o instrumento está ligado**, saída, taxa (**48000 Hz**, a taxa da maioria dos `.nam`) e buffer (comece com 128; desça para 64 ou 32 se o PC aguentar). Clique em **Aplicar**. A placa fica salva para as próximas vezes.
+2. Escolha a aba do instrumento (**Guitarra**, **Baixo**, **Voz** ou **Sax**) e clique em **Ligar**.
+3. A cadeia aparece como uma **pedaleira**: o sinal vai da Entrada, à esquerda, até a Saída, à direita. Use **Adicionar** para colocar um efeito: os sugeridos para o instrumento aparecem primeiro, e também dá para carregar um amp NAM, uma caixa por IR ou um plugin VST3.
+4. Gire os knobs arrastando para cima ou para baixo, ou com a roda do mouse. **Shift** dá ajuste fino e **duplo clique** volta ao valor padrão. O footswitch liga e desliga o pedal. **Arraste um pedal** para mudar a ordem.
+5. Clique num pedal para abrir todos os controles dele embaixo da pedaleira, com dicas e leituras ao vivo (redução de ganho do compressor, nota corrigida pelo autotune).
+6. **Som direto** (ou a tecla B) desliga todos os pedais de uma vez para ouvir o instrumento sem efeitos; ritmo e looper continuam. O afinador sempre usa o som direto.
+7. Ajuste o **Ganho** (na faixa de cima) para o medidor de entrada chegar perto do amarelo nas notas fortes. O **Volume** vai até +36 dB; o limitador de proteção segura picos acima de −1 dBFS.
+8. O nome do preset fica no topo, com um ponto quando há mudanças não salvas. Clique nele para **Salvar** (Ctrl+S), **Abrir** (Ctrl+O), ver os **recentes** ou voltar à pedaleira inicial. Caminhos relativos no preset valem a partir da pasta do próprio preset.
 
-Uma cadeia típica: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
+Uma cadeia típica de guitarra: Gate → (Drive) → Amp NAM → Caixa IR → Delay → Reverb. Se o seu `.nam` já inclui a caixa (captura "full rig"), não use IR.
 
-### Abas de instrumento: Guitarra e Sax
+### Abas de instrumento
 
-No topo há uma aba para cada instrumento, cada uma com a sua pedaleira, o seu canal de entrada e o seu ganho. Ao trocar de aba, a pedaleira da outra fica guardada e volta como estava. O ritmo e o looper são os mesmos nas duas.
+Cada instrumento tem a sua pedaleira, o seu canal de entrada e o seu ganho. Ao trocar de aba com o áudio ligado, os pedais são trocados sem parar o som (e sem interromper uma gravação). O ritmo e o looper são os mesmos em todas. Ao fechar o app, as quatro pedaleiras ficam guardadas e voltam como estavam.
 
-A aba **Sax** funciona como um processador vocal de pedal, pensado para o sax captado por microfone. A pedaleira inicial é: **Pré de microfone** → Noise Gate → Compressor → **Harmonia no tom** → **Dobrador** → Chorus → Delay → Reverb **Hall**. Harmonia, Dobrador e Chorus vêm desligados, prontos para ligar no footswitch.
+**Baixo.** A pedaleira inicial é Noise Gate → Compressor → **Octaver** → **Envelope filter** → **Amp de baixo** → Chorus (octaver, envelope e chorus desligados, prontos para o footswitch).
+
+- **Amp de baixo**: o sinal é dividido em 250 Hz e só os médios e agudos passam pela saturação; o grave fica sempre limpo e firme, como nos pedais de pré de baixo. **Blend** mistura o saturado com o limpo. Equalizador de 3 bandas com médio ajustável e caixas **4x10**, **8x10**, **1x15** ou **Linha (DI)** para mandar direto para a mesa.
+- **Octaver**: uma e duas oitavas abaixo, no estilo dos octavers analógicos (divisão de frequência), com controle de timbre do sub.
+- **Envelope filter**: o filtro abre conforme a força da dedada ou palhetada, o "quack" do funk. Passa-baixas ou passa-banda, subindo ou descendo.
+- O afinador mostra as cordas soltas **B E A D G**, e o pedal de afinação mostra as notas do baixo (E A D G → D G C F…).
+
+**Voz.** A pedaleira inicial é Pré de microfone → Noise Gate → **Afinação automática** → **De-esser** → Compressor → Dobrador → Delay → Reverb Plate.
+
+- **Afinação automática**: detecta a nota cantada e leva para a nota certa da escala. Escolha o tom e a escala (cromática, maior, menor, pentatônicas, blues). **Velocidade** baixa (1 a 10 ms) dá o efeito robótico famoso; de 30 a 80 ms a correção fica natural. **Força** controla quanto corrigir. O editor do pedal mostra a nota cantada e para onde está indo.
+- **De-esser**: abaixa só o chiado do "s" e do "ch", com a opção **Ouvir só o chiado** para achar a frequência.
+- **Harmonia no tom**, **Dobrador**, **Rádio/Telefone/Megafone** e o Delay com ping-pong também ficam à mão.
+
+**Sax.** Funciona como um processador vocal de pedal, pensado para o sax captado por microfone: **Pré de microfone** → Noise Gate → Compressor → **Harmonia no tom** → **Dobrador** → Chorus → Delay → Reverb **Hall**.
 
 - **Pré de microfone**: corte de graves (tira ronco e barulho das chaves), corpo e presença.
-- **Harmonia no tom**: escolha o tom e a escala (maior ou menor) da música; o efeito detecta a nota que você toca e escolhe o intervalo dentro da escala, como os pedais de harmonia vocal. Em Dó maior, a "3ª acima" de um Mi é Sol (3ª menor) e a de um Fá é Lá (3ª maior). Até duas vozes (3ª, 4ª, 5ª, 6ª ou oitava, acima ou abaixo), uma de cada lado do estéreo. A harmonia acompanha a troca de nota em cerca de 10 ms. Para sax, a opção **Tom escrito para** deixa escolher o tom como está na partitura (sax em Sib ou Mib). Funciona com uma nota por vez; notas fora da escala recebem harmonia paralela.
+- **Harmonia no tom**: escolha o tom e a escala (maior ou menor) da música; o efeito detecta a nota que você toca e escolhe o intervalo dentro da escala, como os pedais de harmonia vocal. Em Dó maior, a "3ª acima" de um Mi é Sol (3ª menor) e a de um Fá é Lá (3ª maior). Até duas vozes, uma de cada lado do estéreo. Para sax, a opção **Tom escrito para** deixa escolher o tom como está na partitura (sax em Sib ou Mib). Funciona com uma nota por vez.
 - **Harmonia (intervalo fixo)**: o mesmo, mas com intervalos que não mudam (bom para oitavas e quintas paralelas).
 - **Dobrador**: duas cópias levemente atrasadas e desafinadas, que soam como dois saxofones tocando juntos.
-- **Rádio / Lo-fi**: distorções de caráter (rádio, telefone, megafone e lo-fi).
-- **Reverb** agora tem os tipos **Sala**, **Hall** e **Plate**, com pré-delay.
 - O afinador do sax mostra a nota de concerto ou a escrita para sax em Si♭ (soprano, tenor) ou Mi♭ (alto, barítono).
 
-Esses efeitos também aparecem na aba Guitarra (e os da guitarra, como Drive, na aba Sax).
+Todos os efeitos aparecem em todas as abas (em **Outros efeitos**, quando não são os sugeridos).
+
+### Gravação
+
+O cartão **Gravação**, no painel de baixo, grava o que você está tocando (tecla **R**). O resumo embaixo do botão (por exemplo "WAV 24 bits · estéreo · tudo") abre as opções rápidas:
+
+- **Formato**: WAV (16, 24 ou 32 bits float), FLAC (16 ou 24 bits, sem perdas e cerca de 40% menor) ou MP3 (128 a 320 kbps).
+- **O que gravar**, cada um num arquivo separado: **tudo o que você ouve** (instrumento, ritmo e looper), **só o instrumento com efeitos**, e o **sinal direto da placa, sem efeitos**, para refazer o timbre depois (reamp).
+- Mono ou estéreo, e **começar o ritmo junto** com a gravação.
+
+Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão), com o nome do instrumento e a data. A gravação é escrita por uma thread separada, sem pesar no áudio; durante a captura o arquivo é sempre WAV e, ao parar, é convertido para FLAC ou MP3 se for o caso. Se o programa fechar no meio, o WAV fica salvo.
+
+### Configurações
+
+Tudo do app fica num lugar só (Ctrl+,):
+
+- **Geral**: idioma (português ou inglês), tamanho da interface, restaurar a sessão ao abrir, ligar o áudio sozinho, instrumento inicial e Lá de referência do afinador.
+- **Áudio**: placa de som, canal, taxa, buffer, margem, limitador e diagnóstico.
+- **Gravação**: formato, qualidade, fontes e pasta.
+- **Pastas**: onde ficam presets e gravações, e onde a janela de arquivos abre ao adicionar amps NAM, IRs e plugins VST3.
+- **Atalhos** e **Sobre**.
+
+### Atalhos
+
+| Tecla | Faz |
+|---|---|
+| Espaço | botão principal do looper |
+| R | gravar / parar a gravação |
+| P | tocar / parar o ritmo |
+| T | mostrar o afinador |
+| B | som direto |
+| M | mudo |
+| Delete | remover o pedal selecionado |
+| Ctrl + ← / → | mover o pedal selecionado |
+| Ctrl + 1…4 | trocar de instrumento |
+| Ctrl + S / Ctrl + O | salvar / abrir preset |
+| Ctrl + , | configurações |
 
 ### Mudar a afinação sem mexer na guitarra
 
@@ -93,7 +140,7 @@ O pitch shifter usa grãos sobrepostos com alinhamento de fase por correlação:
 
 ### Ritmo, bateria e looper
 
-A faixa no rodapé controla tudo que tem tempo:
+O painel de baixo controla tudo que tem tempo:
 
 - **Tocar/Parar** liga o relógio. Ajuste o **BPM** arrastando o número, ou clique em **Tap** três ou quatro vezes no ritmo da música.
 - **Metrônomo** com o tempo forte acentuado e compasso de 2/4 a 7/4.
@@ -104,8 +151,8 @@ A faixa no rodapé controla tudo que tem tempo:
   - **Eletrônica**: bateria eletrônica clássica dos anos 80, sintetizada (bumbo com "boom" longo, chimbal metálico, palmas).
 
   Cada peça gravada tem três intensidades (nota fantasma, normal e acento) e repetições alternadas, com pequenas variações de volume a cada golpe, para não soar como máquina. O chimbal fechado abafa o aberto, como no instrumento real. As amostras ficam dentro do executável (cerca de 5 MB).
-- **Criar meu ritmo** abre uma grade com 10 instrumentos (bumbo, caixa, aro, palmas, chimbal fechado e aberto, condução, prato, tom e surdo). Escolha o compasso e se cada tempo se divide em 4 (semicolcheias) ou 3 (tercinas). Clique numa casa para alternar entre **normal**, **acento** e **fantasma**; o botão direito apaga. Dá para partir de um estilo pronto e editar com o ritmo tocando.
-- **Looper**: o botão principal (ou a tecla **Espaço**) faz Gravar → Fechar loop → Sobrepor → Parar de sobrepor. **Desfazer camada** tira a última sobreposição. Com o ritmo tocando e **Alinhar ao compasso** marcado, a gravação começa e termina no tempo 1, e o loop fica com compassos inteiros. O looper grava a guitarra já com os efeitos, até 60 segundos.
+- **Editar ritmo** abre uma grade com 10 instrumentos (bumbo, caixa, aro, palmas, chimbal fechado e aberto, condução, prato, tom e surdo). Escolha o compasso e se cada tempo se divide em 4 (semicolcheias) ou 3 (tercinas). Clique numa casa para alternar entre **normal**, **acento** e **fantasma**; o botão direito apaga. Dá para partir de um estilo pronto e editar com o ritmo tocando.
+- **Looper**: o botão principal (ou a tecla **Espaço**) faz Gravar → Fechar loop → Sobrepor → Parar de sobrepor. **Desfazer** tira a última sobreposição. Com o ritmo tocando e **Alinhar ao compasso** marcado, a gravação começa e termina no tempo 1, e o loop fica com compassos inteiros. O looper grava o instrumento já com os efeitos, até 60 segundos.
 
 BPM, estilo, kit, volumes e o seu ritmo ficam salvos no preset.
 
@@ -124,7 +171,7 @@ A latência mostrada é `buffer de entrada + buffer de saída + margem`. Com buf
 
 - **Windows sem ASIO**: o driver padrão do Corrosion é **WASAPI baixa latência**. Ele pede ao Windows 10/11 blocos menores que os 10 ms de sempre, e os outros programas (Discord, navegador) continuam funcionando. Entrada e saída rodam numa única thread sincronizada: o som que chega é processado e enviado na hora. Para o mínimo absoluto, escolha **WASAPI exclusivo** (a placa fica só para o Corrosion enquanto ele estiver ligado). A barra de status mostra os blocos que o Windows aceitou.
 - No Linux, prefira JACK/PipeWire; ALSA puro fica mais alto.
-- **Margem** (janela Placa de som): amostras extras entre entrada e saída. Deixe em 0–32; só aumente se ouvir estalos.
+- **Margem** (Configurações > Áudio): amostras extras entre entrada e saída. Deixe em 0–32; só aumente se ouvir estalos.
 - **DSP %** perto de 100% ou o contador de **falhas** subindo = estalos. Aumente o buffer, ou troque o modelo NAM por um "lite"/"feather".
 - Plugins VST3 que declaram latência própria aparecem com o número de amostras no título do bloco.
 
@@ -163,7 +210,11 @@ Testes: `cargo test --release`.
 - VST2, CLAP e AU não são lidos (VST3 cobre a grande maioria dos plugins no Windows/Linux).
 - O pitch shifter soma alguns milissegundos (até um ciclo da nota mais a varredura do grão), e acordes muito cheios podem ondular um pouco.
 - O looper é apagado ao trocar de placa de som ou reiniciar o áudio.
+- A afinação automática e as harmonias seguem uma nota por vez (voz, sax, linhas de baixo) e somam cerca de 10 ms de atraso.
+- As gravações saem na taxa de amostragem da placa (o MP3 acima de 48 kHz é convertido para 48 kHz).
 
 ## Créditos
 
 As amostras de bateria vêm dos kits **Unruly Drums** e **Gogodze Phu Vol II**, da [Karoryfer Samples](https://www.karoryfer.com/), liberados em domínio público (CC0 1.0). O script `tools/build_kit.py` mostra como foram recortadas e mixadas.
+
+A codificação MP3 usa o [LAME](https://lame.sourceforge.io) (LGPL) e a FLAC, o [flacenc](https://crates.io/crates/flacenc).

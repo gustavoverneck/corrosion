@@ -1,6 +1,6 @@
 [package]
 name = "corrosion"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Corrosion: guitarra em tempo real no PC — NAM (.nam), IR (.wav), plugins VST3 e efeitos nativos, com foco em baixa latência"
 license = "MIT"
@@ -14,10 +14,14 @@ jack = ["cpal/jack"]
 
 [dependencies]
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 claxon = "0.4"
 cpal = "0.18"
+dirs = "6"
 eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+flacenc = "0.5"
 hound = "3.5"
+mp3lame-encoder = "0.2"
 nam-rs = "0.5"
 realfft = "3.5"
 rfd = "0.15"

@@ -1,5 +1,6 @@
 //! Widgets desenhados à mão: knob giratório, footswitch com LED, medidor de LEDs.
 
+use crate::i18n::{tr, trf};
 use crate::params::{ParamDef, ParamKind};
 use crate::theme::*;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui};
@@ -29,9 +30,9 @@ pub fn format_value(d: &ParamDef, v: f32) -> String {
         let n = v.round() as i32;
         return if d.unit == "st" {
             match n {
-                0 => "afinação normal".into(),
-                1 | -1 => format!("{n:+} semitom"),
-                _ => format!("{n:+} semitons"),
+                0 => tr("afinação normal").into(),
+                1 | -1 => trf("{} semitom", &[&format!("{n:+}")]),
+                _ => trf("{} semitons", &[&format!("{n:+}")]),
             }
         } else {
             format!("{n} {}", d.unit)
@@ -148,8 +149,8 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
         FontId::new(13.5, egui::FontFamily::Name("semibold".into())),
         if active { accent } else { INK },
     );
-    p.text(pos2(c.x, text_top + 16.0), Align2::CENTER_TOP, d.name, FontId::proportional(12.5), INK_MUTED);
-    resp2.on_hover_text("Arraste ou use a roda · Shift: ajuste fino · duplo clique: valor padrão")
+    p.text(pos2(c.x, text_top + 16.0), Align2::CENTER_TOP, tr(d.name), FontId::proportional(12.5), INK_MUTED);
+    resp2.on_hover_text(tr("Arraste ou use a roda do mouse. Shift: ajuste fino. Duplo clique: valor padrão."))
 }
 
 /// Footswitch metálico com LED acima. Devolve a resposta (clicked = alternar).
@@ -170,7 +171,7 @@ pub fn footswitch(ui: &mut Ui, on: bool, accent: Color32) -> Response {
     p.circle_filled(c, 13.0, if resp.hovered() { Color32::from_rgb(0x9A, 0xA4, 0xA8) } else { Color32::from_rgb(0x7E, 0x88, 0x8D) });
     p.circle_filled(c, if pressed { 7.5 } else { 9.0 }, Color32::from_rgb(0xB8, 0xC0, 0xC2));
     p.circle_stroke(c, 13.0, Stroke::new(1.0_f32, dim(Color32::BLACK, 0.5)));
-    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if on { "Ligado: clique para desligar" } else { "Desligado: clique para ligar" })
+    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if on { tr("Ligado: clique para desligar") } else { tr("Desligado: clique para ligar") })
 }
 
 /// Medidor horizontal de LEDs, de -48 a 0 dBFS.
@@ -228,7 +229,7 @@ pub fn segmented(ui: &mut Ui, options: &[&str], idx: &mut usize, accent: Color32
         ui.spacing_mut().item_spacing.x = 0.0;
         for (i, o) in options.iter().enumerate() {
             let sel = *idx == i;
-            let text = egui::RichText::new(*o).color(if sel { BG } else { INK });
+            let text = egui::RichText::new(tr(o)).color(if sel { BG } else { INK });
             let b = egui::Button::new(text).fill(if sel { accent } else { PLATE }).stroke(Stroke::new(1.0_f32, PLATE_HI)).corner_radius(0);
             if ui.add(b).clicked() && !sel {
                 *idx = i;
@@ -251,6 +252,124 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, accent: Color32) -> Respo
     p.rect_stroke(rect, 10.0, Stroke::new(1.0_f32, PLATE_HI), StrokeKind::Inside);
     let x = if *on { rect.right() - 10.0 } else { rect.left() + 10.0 };
     p.circle_filled(pos2(x, rect.center().y), 7.0, if *on { INK } else { INK_MUTED });
-    ui.label(label);
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if !label.is_empty() {
+        // O rótulo também liga e desliga (alvo de clique maior).
+        let l = ui.add(egui::Label::new(tr(label)).sense(Sense::click()));
+        if l.clicked() {
+            *on = !*on;
+            let mut r = resp.clone();
+            r.mark_changed();
+            return r;
+        }
+    }
     resp
+}
+
+/// Ícones desenhados (as fontes não têm todos os símbolos).
+#[derive(Clone, Copy, PartialEq)]
+pub enum Icon {
+    Gear,
+    Record,
+    Stop,
+    Play,
+    Folder,
+    Power,
+    Close,
+}
+
+pub fn paint_icon(p: &egui::Painter, icon: Icon, c: Pos2, s: f32, col: Color32) {
+    let st = Stroke::new((s * 0.12).max(1.4), col);
+    match icon {
+        Icon::Gear => {
+            let r = s * 0.30;
+            for k in 0..8 {
+                let a = k as f32 * PI / 4.0;
+                let d = vec2(a.cos(), a.sin());
+                p.line_segment([c + d * r, c + d * (s * 0.46)], Stroke::new(s * 0.16, col));
+            }
+            p.circle_filled(c, r + s * 0.04, col);
+            p.circle_filled(c, s * 0.14, PANEL);
+        }
+        Icon::Record => {
+            p.circle_filled(c, s * 0.36, col);
+        }
+        Icon::Stop => {
+            p.rect_filled(Rect::from_center_size(c, vec2(s * 0.56, s * 0.56)), s * 0.08, col);
+        }
+        Icon::Play => {
+            let h = s * 0.34;
+            p.add(Shape::convex_polygon(vec![c + vec2(-h * 0.8, -h), c + vec2(h * 1.0, 0.0), c + vec2(-h * 0.8, h)], col, Stroke::NONE));
+        }
+        Icon::Folder => {
+            let r = Rect::from_center_size(c + vec2(0.0, s * 0.05), vec2(s * 0.8, s * 0.56));
+            p.rect_filled(Rect::from_min_size(r.left_top() - vec2(0.0, s * 0.1), vec2(s * 0.34, s * 0.16)), 1.5, col);
+            p.rect_stroke(r, 2.0, st, StrokeKind::Inside);
+        }
+        Icon::Power => {
+            let r = s * 0.34;
+            p.add(Shape::line(arc_points(c, r, -PI * 0.5 + 0.7, -PI * 0.5 + 2.0 * PI - 0.7), st));
+            p.line_segment([c - vec2(0.0, r * 1.15), c - vec2(0.0, r * 0.25)], st);
+        }
+        Icon::Close => {
+            let w = s * 0.25;
+            p.line_segment([c + vec2(-w, -w), c + vec2(w, w)], st);
+            p.line_segment([c + vec2(-w, w), c + vec2(w, -w)], st);
+        }
+    }
+}
+
+/// Botão com ícone e texto opcional. `fill` = cor de fundo (None = neutro).
+pub fn icon_button(ui: &mut Ui, icon: Icon, text: &str, fill: Option<Color32>, fg: Color32) -> Response {
+    let font = FontId::proportional(15.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
+    let icon_w = 18.0;
+    let pad = vec2(10.0, 6.0);
+    let gap = if text.is_empty() { 0.0 } else { 6.0 };
+    let size = vec2(pad.x * 2.0 + icon_w + gap + galley.size().x, (pad.y * 2.0 + 18.0).max(30.0));
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    let p = ui.painter();
+    let base = fill.unwrap_or(PLATE);
+    let bg = if !enabled { dim(base, 0.4) } else if resp.is_pointer_button_down_on() { dim(base, 0.75) } else if resp.hovered() { lighten(base) } else { base };
+    p.rect_filled(rect, 6.0, bg);
+    if fill.is_none() {
+        p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, if resp.hovered() { dim(PATINA, 0.6) } else { PLATE_HI }), StrokeKind::Inside);
+    }
+    let fg = if enabled { fg } else { dim(fg, 0.45) };
+    let ic = pos2(rect.left() + pad.x + icon_w * 0.5, rect.center().y);
+    paint_icon(p, icon, ic, 18.0, fg);
+    if !text.is_empty() {
+        p.galley(pos2(ic.x + icon_w * 0.5 + gap, rect.center().y - galley.size().y * 0.5), galley, fg);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(rect.expand(2.0), 7.0, Stroke::new(1.5_f32, PATINA), StrokeKind::Outside);
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn lighten(c: Color32) -> Color32 {
+    let f = |v: u8| (v as f32 + (255.0 - v as f32) * 0.12) as u8;
+    Color32::from_rgba_unmultiplied(f(c.r()), f(c.g()), f(c.b()), c.a())
+}
+
+/// Moldura de cartão com título (usada no painel de baixo e nas configurações).
+pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(PANEL)
+        .stroke(Stroke::new(1.0_f32, PLATE))
+        .corner_radius(10)
+        .inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 10 })
+        .show(ui, |ui| {
+            if !title.is_empty() {
+                ui.label(egui::RichText::new(tr(title)).font(display(17.0)).color(INK));
+            }
+            add(ui)
+        })
+        .inner
+}
+
+/// Rótulo pequeno de grupo ("Entrada", "Saída"...).
+pub fn caption(ui: &mut Ui, text: &str) -> Response {
+    ui.label(egui::RichText::new(tr(text)).small().color(INK_MUTED))
 }

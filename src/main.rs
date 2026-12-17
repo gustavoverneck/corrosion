@@ -1,4 +1,4 @@
-//! Corrosion — tocar guitarra pelo PC com baixa latência.
+//! Corrosion — tocar guitarra, baixo, voz e sax pelo PC com baixa latência.
 //!
 //! Uso:
 //!   corrosion [preset.json]                       abre a interface
@@ -18,8 +18,12 @@ mod drums_data;
 mod dsp;
 mod engine;
 mod gui;
+mod i18n;
+mod i18n_en;
 mod params;
+mod recorder;
 mod rhythm;
+mod settings;
 mod theme;
 mod tuner;
 #[cfg(windows)]
@@ -54,26 +58,28 @@ fn main() -> Result<()> {
             Ok(())
         }
         other => {
-            let path = other.map(PathBuf::from);
-            let preset = match &path {
-                Some(p) => Preset::load(p)?,
-                None => Preset::default(),
+            let cli = match other {
+                Some(p) => {
+                    let path = PathBuf::from(p);
+                    Some((Preset::load(&path)?, path))
+                }
+                None => None,
             };
-            run_gui(preset, path)
+            run_gui(cli)
         }
     }
 }
 
-fn run_gui(preset: Preset, path: Option<PathBuf>) -> Result<()> {
+fn run_gui(cli: Option<(Preset, PathBuf)>) -> Result<()> {
     // Decodifica as amostras de bateria enquanto a janela abre.
     std::thread::spawn(drums::preload);
     let opts = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1320.0, 820.0]).with_min_inner_size([900.0, 600.0]).with_title("Corrosion"),
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([1200.0, 720.0]).with_title("Corrosion"),
         ..Default::default()
     };
     eframe::run_native("Corrosion", opts, Box::new(move |cc| {
         theme::install(&cc.egui_ctx);
-        Ok(Box::new(gui::App::new(preset, path)))
+        Ok(Box::new(gui::App::new(cli)))
     }))
         .map_err(|e| anyhow::anyhow!("{e}"))
 }

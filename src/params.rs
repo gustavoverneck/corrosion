@@ -74,6 +74,9 @@ impl ParamDef {
 pub struct SlotShared {
     pub bypass: AtomicBool,
     pub params: Vec<AtomicF32>,
+    /// Leituras que o efeito publica para a interface (redução de ganho,
+    /// nota detectada...). O significado depende do efeito.
+    pub meters: [AtomicF32; 2],
 }
 
 impl SlotShared {
@@ -83,7 +86,7 @@ impl SlotShared {
             .enumerate()
             .map(|(i, d)| AtomicF32::new(values.get(i).copied().unwrap_or(d.default).clamp(d.min, d.max)))
             .collect();
-        Self { bypass: AtomicBool::new(bypass), params }
+        Self { bypass: AtomicBool::new(bypass), params, meters: [AtomicF32::new(0.0), AtomicF32::new(0.0)] }
     }
     #[inline]
     pub fn p(&self, i: usize) -> f32 {
