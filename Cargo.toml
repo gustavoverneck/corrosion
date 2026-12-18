@@ -12,6 +12,9 @@ asio = ["cpal/asio"]
 # Linux: servidor JACK (ou PipeWire-JACK).
 jack = ["cpal/jack"]
 
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

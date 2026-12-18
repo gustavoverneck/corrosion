@@ -6,7 +6,7 @@ name: Release
 on:
   push:
     branches: ["**"]
-    paths: ["src/**", "android/**", "Cargo.toml", "Cargo.lock", ".github/workflows/**"]
+    paths: ["src/**", "android/**", "installer/**", "assets/**", "build.rs", "Cargo.toml", "Cargo.lock", ".github/workflows/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -74,6 +74,60 @@ jobs:
         with:
           name: corrosion-windows-${{ matrix.variant }}
           path: dist/*.exe
+
+  installer:
+    name: Windows (instalador)
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: corrosion-windows-*
+          merge-multiple: true
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Null
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe não encontrado" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Montar instalador
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          Write-Host "versão $v"
+          & $env:ISCC "/DAppVersion=$v" installer\corrosion.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          Get-Item dist\corrosion-windows-setup.exe
+
+      # Confere que instala e desinstala sem perguntar nada.
+      - name: Testar instalação
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\corrosion-windows-setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=setup.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content setup.log; throw "instalação falhou: $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Corrosion\Corrosion.exe"
+          if (-not (Test-Path $exe)) { Get-Content setup.log; throw "Corrosion.exe não foi instalado" }
+          Get-Item $exe | Format-List Name, Length, VersionInfo
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C2E5A1D-3B8F-4E6A-9D41-C0A5B7E2F913}_is1"
+          Get-ItemProperty $key | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List
+          $un = "$env:LOCALAPPDATA\Programs\Corrosion\unins000.exe"
+          $p = Start-Process $un -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "a desinstalação deixou o Corrosion.exe" }
+          Write-Host "instalou e desinstalou"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corrosion-windows-setup
+          path: dist/corrosion-windows-setup.exe
 
   android:
     name: Android (APK)
@@ -177,8 +231,8 @@ jobs:
 
   release:
     name: Publicar release
-    needs: [windows, android]
-    # Só a main publica release. Publica mesmo se só a versão ASIO ou a Android falhar (a WASAPI basta).
+    needs: [windows, installer, android]
+    # Só a main publica release. Publica mesmo se só a versão ASIO, o instalador ou a Android falhar (a WASAPI basta).
     if: always() && !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     steps:
@@ -201,14 +255,16 @@ jobs:
           printf '\n---\n\n' >> notas.md
           cat >> notas.md <<'TXT'
           **Qual baixar?**
-          - `corrosion-windows-wasapi.exe`: a recomendada; latência baixa sem ASIO.
-          - `corrosion-windows-asio.exe`: igual, com suporte a drivers ASIO.
+          - `corrosion-windows-setup.exe`: instalador para Windows. Cria o atalho no Menu Iniciar (e na área de trabalho, se quiser), deixa escolher entre a versão padrão e a com ASIO e aparece em "Aplicativos instalados" para desinstalar. Não pede administrador.
+          - `corrosion-windows-wasapi.exe`: a versão portátil, sem instalar: é só executar. Latência baixa sem ASIO.
+          - `corrosion-windows-asio.exe`: portátil, com suporte a drivers ASIO.
           - `corrosion-android.apk`: para celular e tablet Android 8 ou mais novo (64 bits). Abra o arquivo no aparelho e permita instalar de fontes desconhecidas.
 
-          Quem já usa o Corrosion recebe o aviso dentro do app. Não precisa instalar: é só executar. O Windows pode mostrar o aviso do SmartScreen porque o executável não é assinado; clique em "Mais informações" → "Executar assim mesmo".
+          Quem já usa o Corrosion recebe o aviso dentro do app, instalado ou portátil. O Windows pode mostrar o aviso do SmartScreen porque os arquivos não são assinados; clique em "Mais informações" → "Executar assim mesmo".
           TXT
           sed -i 's/^          //' notas.md
           ls dist/*.apk >/dev/null 2>&1 || sed -i '/corrosion-android.apk/d' notas.md
+          ls dist/corrosion-windows-setup.exe >/dev/null 2>&1 || sed -i '/corrosion-windows-setup.exe/d' notas.md
           cat notas.md
 
       - name: Conferir arquivos

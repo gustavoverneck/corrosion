@@ -190,6 +190,24 @@ pub fn install(asset: &Asset, mut progress: impl FnMut(u64, u64)) -> Result<()> 
     result
 }
 
+/// Se o Corrosion veio pelo instalador, atualiza a versão mostrada em
+/// "Aplicativos instalados" do Windows depois de uma atualização pelo app.
+fn mark_installed_version(version: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        // Mesmo AppId do installer/corrosion.iss.
+        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C2E5A1D-3B8F-4E6A-9D41-C0A5B7E2F913}_is1";
+        let run = |args: &[&str]| std::process::Command::new("reg").args(args).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
+        if run(&["query", key, "/v", "DisplayVersion"]) {
+            run(&["add", key, "/v", "DisplayVersion", "/d", version, "/f"]);
+            run(&["add", key, "/v", "DisplayName", "/d", "Corrosion", "/f"]);
+        }
+    }
+    let _ = version;
+}
+
 /// Estado compartilhado entre a interface e as threads de rede.
 #[derive(Clone)]
 pub struct Updater {
@@ -243,6 +261,9 @@ impl Updater {
         let me = self.clone();
         std::thread::spawn(move || {
             let r = install(&asset, |done, total| me.set(State::Downloading { release: release.clone(), done, total }));
+            if r.is_ok() {
+                mark_installed_version(&release.version);
+            }
             me.set(match r {
                 Ok(()) => State::Ready(release),
                 Err(e) => State::Failed { msg: format!("{e:#}"), manual: true },

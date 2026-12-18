@@ -1,4 +1,5 @@
 import cairocffi as cairo, math, os, sys
+# uso: python tools/icon.py android/res [assets/icon]
 out = sys.argv[1]
 def hexc(h): return tuple(int(h[i:i+2],16)/255 for i in (1,3,5))
 def draw(size, path):
@@ -29,7 +30,18 @@ def draw(size, path):
     c.move_to(cx, cy); c.line_to(cx+120*math.cos(t), cy+120*math.sin(t)); c.stroke()
     c.arc(cx, cy, 30, 0, 2*math.pi); c.fill()
     s.write_to_png(path)
+# Android: ícones por densidade.
 for name, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
     d=os.path.join(out, f'mipmap-{name}'); os.makedirs(d, exist_ok=True)
     draw(size, os.path.join(d,'ic_launcher.png'))
 
+# Windows: .ico com vários tamanhos e o PNG da janela.
+if len(sys.argv) > 2:
+    from PIL import Image
+    win = sys.argv[2]
+    os.makedirs(win, exist_ok=True)
+    draw(256, os.path.join(win, 'corrosion-256.png'))
+    imgs = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        p = os.path.join(win, f'_tmp{size}.png'); draw(size, p); imgs.append(Image.open(p).copy()); os.remove(p)
+    imgs[-1].save(os.path.join(win, 'corrosion.ico'), sizes=[i.size for i in imgs], append_images=imgs[:-1])

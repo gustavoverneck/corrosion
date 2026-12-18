@@ -8,7 +8,9 @@ Pedaleira, amplificador e pequeno estúdio em tempo real, escrito em Rust: você
 
 ### Windows
 
-Baixe o `.exe` na página [Releases](../../releases):
+O jeito mais simples é o **instalador**, `corrosion-windows-setup.exe`, na página [Releases](../../releases): ele instala só para o seu usuário (sem pedir administrador), cria o atalho no Menu Iniciar, deixa escolher a versão com ASIO e aparece em "Aplicativos instalados" para desinstalar. As configurações e os presets ficam se você desinstalar.
+
+Se preferir não instalar nada, baixe o `.exe` portátil:
 
 - **`corrosion-windows-wasapi.exe`**: a recomendada. Funciona em qualquer PC e já tem latência baixa sem ASIO (veja abaixo).
 - **`corrosion-windows-asio.exe`**: igual, mais o suporte a drivers ASIO, para quem prefere usá-los.

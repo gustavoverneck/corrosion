@@ -8,7 +8,9 @@ O texto de cada versão aparece na página de releases e na janela de atualizaç
   - Entrada pelo microfone do aparelho, adaptador tipo iRig ou placa de som USB, com o áudio de baixa latência do Android (AAudio).
   - Para abrir amps e IRs baixados de outros apps, o Corrosion pede acesso aos arquivos; sem isso, copie-os para a pasta do app pelo cabo USB.
   - Ainda não tem no Android: plugins VST3, gravação em MP3, bateria eletrônica por USB-MIDI, vários microfones ao mesmo tempo e atualização dentro do app (baixe a versão nova por esta página).
-- No PC, nada muda no uso: a escolha de arquivos e pastas passou a usar um caminho comum às duas versões.
+- **Instalador para Windows** (`corrosion-windows-setup.exe`): instala sem pedir administrador, cria o atalho no Menu Iniciar e, se quiser, na área de trabalho, deixa escolher entre a versão padrão (WASAPI) e a com ASIO e aparece em "Aplicativos instalados" para desinstalar. A atualização dentro do app continua funcionando na versão instalada. Os `.exe` portáteis continuam disponíveis.
+- O Corrosion ganhou ícone: no `.exe`, na janela e nos atalhos.
+- Um aviso de falha momentânea do áudio (xrun) não desliga mais o som como se a placa tivesse sido desconectada.
 
 ## v0.10.0
 
