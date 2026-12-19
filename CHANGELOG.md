@@ -2,6 +2,16 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.12.0
+
+- **Temas de cor**: escolha em Configurações › Geral › Tema. São quatro novos, todos pensados para o app inteiro (pedais, medidores, botões e janelas):
+  - **Ferrugem** (o novo padrão): grafite quente com laranja de ferrugem e âmbar.
+  - **Cobalto**: azul-noite com cobalto, frio e técnico.
+  - **Grafite**: cinzas neutros, com a cor reservada para o que avisa.
+  - **Óxido**: o primeiro tema claro, cor de osso com vermelho-óxido, para usar de dia.
+  - O visual anterior continua disponível como **Azinhavre**.
+- **Logo novo**: um C com a silhueta de uma palheta. Aparece no cabeçalho do app (na cor do tema), no ícone do programa, no instalador e no ícone do Android.
+
 ## v0.11.0
 
 - **Corrosion para Android** (celular e tablet, Android 8 ou mais novo, 64 bits): baixe o `corrosion-android.apk` nesta página e abra no aparelho. Esta primeira versão traz a pedaleira completa (amps NAM, IRs e efeitos nativos), ritmo, metrônomo, looper, gravação em WAV e FLAC e a bateria tocada pela tela e pelo ritmo.

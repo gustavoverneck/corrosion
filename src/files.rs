@@ -152,7 +152,7 @@ impl Browser {
             Mode::Folder => tr("Escolher pasta").to_string(),
         };
         let modal = egui::Modal::new(egui::Id::new("browser"))
-            .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, PLATE_HI)).corner_radius(12).inner_margin(16))
+            .frame(egui::Frame::new().fill(PANEL()).stroke(Stroke::new(1.0_f32, PLATE_HI())).corner_radius(12).inner_margin(16))
             .show(ctx, |ui| {
                 let w = (ctx.content_rect().width() - 80.0).clamp(320.0, 760.0);
                 let h = (ctx.content_rect().height() - 120.0).clamp(280.0, 620.0);
@@ -185,14 +185,14 @@ impl Browser {
                     }
                 });
                 if !crate::platform::has_all_files_access() {
-                    egui::Frame::new().fill(dim(BRASS, 0.15)).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().fill(dim(BRASS(), 0.15)).corner_radius(8).inner_margin(8).show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(tr("Para abrir arquivos baixados de outros apps (amps NAM, IRs), libere o acesso a todos os arquivos.")).small());
                             if ui.button(tr("Liberar acesso")).clicked() {
                                 crate::platform::open_all_files_settings();
                             }
                         });
-                        ui.label(RichText::new(tr("Sem isso, use a Pasta do app: copie os arquivos para ela pelo cabo USB do computador.")).small().color(INK_MUTED));
+                        ui.label(RichText::new(tr("Sem isso, use a Pasta do app: copie os arquivos para ela pelo cabo USB do computador.")).small().color(INK_MUTED()));
                     });
                 }
                 ui.add_space(4.0);
@@ -201,25 +201,25 @@ impl Browser {
                     if ui.add_enabled(up.is_some(), egui::Button::new(tr("Voltar uma pasta")).min_size(vec2(0.0, 34.0))).clicked() {
                         go_to = up;
                     }
-                    ui.label(RichText::new(self.dir.display().to_string()).small().color(INK_MUTED));
+                    ui.label(RichText::new(self.dir.display().to_string()).small().color(INK_MUTED()));
                 });
                 ui.separator();
                 let list_h = h - 210.0;
                 egui::ScrollArea::vertical().max_height(list_h.max(140.0)).auto_shrink([false, true]).show(ui, |ui| {
                     if let Some(e) = &self.error {
-                        ui.label(RichText::new(e).color(BRASS));
+                        ui.label(RichText::new(e).color(BRASS()));
                     } else if self.entries.is_empty() {
-                        ui.label(RichText::new(tr("Pasta vazia (ou sem arquivos deste tipo).")).color(INK_MUTED));
+                        ui.label(RichText::new(tr("Pasta vazia (ou sem arquivos deste tipo).")).color(INK_MUTED()));
                     }
                     for (name, is_dir) in &self.entries {
                         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                         let p = ui.painter();
                         if resp.hovered() || resp.is_pointer_button_down_on() {
-                            p.rect_filled(rect, 6.0, PLATE);
+                            p.rect_filled(rect, 6.0, PLATE());
                         }
                         let icon = if *is_dir { Icon::Folder } else { Icon::Play };
-                        widgets::paint_icon(p, icon, rect.left_center() + vec2(20.0, 0.0), 20.0, if *is_dir { BRASS } else { PATINA });
-                        p.text(rect.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(16.0), INK);
+                        widgets::paint_icon(p, icon, rect.left_center() + vec2(20.0, 0.0), 20.0, if *is_dir { BRASS() } else { PATINA() });
+                        p.text(rect.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(16.0), INK());
                         if resp.clicked() {
                             let path = self.dir.join(name);
                             if *is_dir {
@@ -239,7 +239,7 @@ impl Browser {
                             ui.label(tr("Nome"));
                             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(w - 220.0));
                             let ok = !self.name.trim().is_empty();
-                            if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Salvar aqui")).color(BG)).fill(PATINA).min_size(vec2(0.0, 36.0))).clicked() {
+                            if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Salvar aqui")).color(BG())).fill(PATINA()).min_size(vec2(0.0, 36.0))).clicked() {
                                 let mut n = self.name.trim().to_string();
                                 if let Some(ext) = self.req.exts.first() {
                                     if !n.to_lowercase().ends_with(&format!(".{ext}")) {
@@ -251,12 +251,12 @@ impl Browser {
                         });
                     }
                     Mode::Folder => {
-                        if ui.add(egui::Button::new(RichText::new(tr("Usar esta pasta")).color(BG)).fill(PATINA).min_size(vec2(0.0, 36.0))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(tr("Usar esta pasta")).color(BG())).fill(PATINA()).min_size(vec2(0.0, 36.0))).clicked() {
                             result = BrowserResult::Done(self.dir.clone());
                         }
                     }
                     Mode::Open => {
-                        ui.label(RichText::new(trf("Mostrando: {}", &[&self.req.exts.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", ")])).small().color(INK_MUTED));
+                        ui.label(RichText::new(trf("Mostrando: {}", &[&self.req.exts.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", ")])).small().color(INK_MUTED()));
                     }
                 }
                 if let Some(d) = go_to {

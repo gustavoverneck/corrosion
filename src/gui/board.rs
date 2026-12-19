@@ -39,9 +39,9 @@ impl App {
         let in_db = self.meter_in;
         let out_db = self.meter_out;
         let (board_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), BOARD_H), Sense::hover());
-        ui.painter().rect_filled(board_rect, 12.0, WELL);
+        ui.painter().rect_filled(board_rect, 12.0, WELL());
         for y in [board_rect.top() + 22.0, board_rect.bottom() - 22.0] {
-            ui.painter().line_segment([pos2(board_rect.left() + 12.0, y), pos2(board_rect.right() - 12.0, y)], Stroke::new(1.0_f32, dim(INK, 0.04)));
+            ui.painter().line_segment([pos2(board_rect.left() + 12.0, y), pos2(board_rect.right() - 12.0, y)], Stroke::new(1.0_f32, dim(INK(), 0.04)));
         }
         let mut pedal_rects: Vec<Rect> = Vec::new();
         let mut drag: Option<(usize, egui::Response)> = None;
@@ -93,7 +93,7 @@ impl App {
                 if resp.dragged() && to != from {
                     let x = if to > from { pedal_rects[to].right() + 15.0 } else { pedal_rects[to].left() - 15.0 };
                     let p = ui.painter();
-                    p.line_segment([pos2(x, board_rect.top() + 24.0), pos2(x, board_rect.bottom() - 24.0)], Stroke::new(3.0_f32, PATINA));
+                    p.line_segment([pos2(x, board_rect.top() + 24.0), pos2(x, board_rect.bottom() - 24.0)], Stroke::new(3.0_f32, PATINA()));
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 if resp.drag_stopped() {
@@ -106,12 +106,12 @@ impl App {
         if self.master.bypass_all.load(Ordering::Relaxed) {
             let veil = Rect::from_min_max(pos2(board_rect.left() + 110.0, board_rect.top()), board_rect.right_bottom());
             let p = ui.painter();
-            p.rect_filled(veil, 12.0, dim(WELL, 0.72));
+            p.rect_filled(veil, 12.0, dim(WELL(), 0.72));
             let banner = Rect::from_center_size(veil.center(), vec2(400.0, 64.0));
-            p.rect_filled(banner, 10.0, PANEL);
-            p.rect_stroke(banner, 10.0, Stroke::new(1.0_f32, BRASS), StrokeKind::Inside);
-            p.text(banner.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, tr("Som direto"), display(20.0), BRASS);
-            p.text(banner.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, tr("Todos os pedais estão desligados. Aperte B para voltar."), FontId::proportional(12.5), INK_MUTED);
+            p.rect_filled(banner, 10.0, PANEL());
+            p.rect_stroke(banner, 10.0, Stroke::new(1.0_f32, BRASS()), StrokeKind::Inside);
+            p.text(banner.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, tr("Som direto"), display(20.0), BRASS());
+            p.text(banner.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, tr("Todos os pedais estão desligados. Aperte B para voltar."), FontId::proportional(12.5), INK_MUTED());
         }
         if let Some(spec) = add {
             self.add_slot(spec);
@@ -129,9 +129,9 @@ impl App {
     fn add_button(&mut self, ui: &mut egui::Ui, add: &mut Option<SlotSpec>) -> Rect {
         let instrument = self.instrument;
         let label = if self.slots.is_empty() { tr("+\nAdicionar\nefeito") } else { tr("+\nAdicionar") };
-        let btn = egui::Button::new(RichText::new(label).font(display(18.0)).color(INK_MUTED))
+        let btn = egui::Button::new(RichText::new(label).font(display(18.0)).color(INK_MUTED()))
             .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.5_f32, PLATE_HI))
+            .stroke(Stroke::new(1.5_f32, PLATE_HI()))
             .corner_radius(10)
             .min_size(vec2(118.0, PEDAL_H));
         let folders = self.settings.folders.clone();
@@ -183,7 +183,7 @@ impl App {
             } else {
                 tr("Clique num pedal para ver todos os controles. Arraste um pedal para mudar a ordem; o footswitch liga e desliga.")
             };
-            ui.label(RichText::new(msg).color(INK_MUTED));
+            ui.label(RichText::new(msg).color(INK_MUTED()));
             return;
         };
         let n = self.slots.len();
@@ -202,7 +202,7 @@ impl App {
                     if let Some(v) = &s.vst {
                         sub = trf("{} de {}, latência própria de {} amostras", &[&sub, &v.vendor, &v.latency]);
                     }
-                    ui.label(RichText::new(sub).small().color(INK_MUTED));
+                    ui.label(RichText::new(sub).small().color(INK_MUTED()));
                 });
                 ui.add_space(12.0);
                 let mut on = !s.shared.bypassed();
@@ -223,10 +223,10 @@ impl App {
                 });
             });
             if let Some(e) = &s.error {
-                ui.label(RichText::new(e).color(SIGNAL));
+                ui.label(RichText::new(e).color(SIGNAL()));
             }
             if let Some(w) = &s.warning {
-                ui.label(RichText::new(w).color(BRASS));
+                ui.label(RichText::new(w).color(BRASS()));
             }
             ui.add_space(6.0);
             let info_w = 340.0;
@@ -269,23 +269,23 @@ fn drop_index(rects: &[Rect], x: f32, from: usize) -> usize {
 pub(crate) fn category(kind: &SlotKind) -> (Color32, &'static str) {
     match kind {
         SlotKind::Nativo { efeito } => match efeito {
-            BuiltinKind::Gate | BuiltinKind::Compressor | BuiltinKind::DeEsser => (STEEL, "Dinâmica"),
-            BuiltinKind::Drive => (BRASS, "Pedal de ganho"),
-            BuiltinKind::BassAmp => (BRASS, "Pré de baixo"),
-            BuiltinKind::Eq | BuiltinKind::Gain => (STEEL, "Tom e volume"),
-            BuiltinKind::Pitch => (COPPER, "Muda a afinação"),
-            BuiltinKind::AutoTune => (COPPER, "Afinação da voz"),
-            BuiltinKind::MicPre => (STEEL, "Microfone"),
-            BuiltinKind::Doubler | BuiltinKind::Harmony | BuiltinKind::SmartHarmony => (PATINA, "Vozes"),
-            BuiltinKind::Radio => (BRASS, "Distorção de caráter"),
-            BuiltinKind::CabSim => (COPPER, "Caixa por filtros"),
-            BuiltinKind::Chorus => (PATINA, "Modulação"),
-            BuiltinKind::Octaver | BuiltinKind::EnvFilter => (COPPER, "Filtro e sintetizador"),
-            BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA, "Ambiência"),
+            BuiltinKind::Gate | BuiltinKind::Compressor | BuiltinKind::DeEsser => (STEEL(), "Dinâmica"),
+            BuiltinKind::Drive => (BRASS(), "Pedal de ganho"),
+            BuiltinKind::BassAmp => (BRASS(), "Pré de baixo"),
+            BuiltinKind::Eq | BuiltinKind::Gain => (STEEL(), "Tom e volume"),
+            BuiltinKind::Pitch => (COPPER(), "Muda a afinação"),
+            BuiltinKind::AutoTune => (COPPER(), "Afinação da voz"),
+            BuiltinKind::MicPre => (STEEL(), "Microfone"),
+            BuiltinKind::Doubler | BuiltinKind::Harmony | BuiltinKind::SmartHarmony => (PATINA(), "Vozes"),
+            BuiltinKind::Radio => (BRASS(), "Distorção de caráter"),
+            BuiltinKind::CabSim => (COPPER(), "Caixa por filtros"),
+            BuiltinKind::Chorus => (PATINA(), "Modulação"),
+            BuiltinKind::Octaver | BuiltinKind::EnvFilter => (COPPER(), "Filtro e sintetizador"),
+            BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA(), "Ambiência"),
         },
-        SlotKind::Nam { .. } => (BRASS, "Amplificador NAM"),
-        SlotKind::Ir { .. } => (COPPER, "Caixa por IR"),
-        SlotKind::Vst3 { .. } => (INK_MUTED, "Plugin VST3"),
+        SlotKind::Nam { .. } => (BRASS(), "Amplificador NAM"),
+        SlotKind::Ir { .. } => (COPPER(), "Caixa por IR"),
+        SlotKind::Vst3 { .. } => (INK_MUTED(), "Plugin VST3"),
     }
 }
 
@@ -301,12 +301,12 @@ pub(crate) fn pedal_name(kind: &SlotKind) -> String {
 fn terminal(ui: &mut egui::Ui, label: &str, db: f32, direct: bool) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(66.0, 132.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, 8.0, PANEL);
-    let border = if direct { Stroke::new(1.5_f32, BRASS) } else { Stroke::new(1.0_f32, PLATE) };
+    p.rect_filled(rect, 8.0, PANEL());
+    let border = if direct { Stroke::new(1.5_f32, BRASS()) } else { Stroke::new(1.0_f32, PLATE()) };
     p.rect_stroke(rect, 8.0, border, StrokeKind::Inside);
-    p.text(pos2(rect.center().x, rect.top() + 18.0), Align2::CENTER_CENTER, label, FontId::proportional(13.0), INK_MUTED);
+    p.text(pos2(rect.center().x, rect.top() + 18.0), Align2::CENTER_CENTER, label, FontId::proportional(13.0), INK_MUTED());
     let led = pos2(rect.center().x, rect.bottom() - 26.0);
-    let col = if db > -3.0 { SIGNAL } else if db > -12.0 { BRASS } else { PATINA };
+    let col = if db > -3.0 { SIGNAL() } else if db > -12.0 { BRASS() } else { PATINA() };
     let a = ((db + 48.0) / 48.0).clamp(0.0, 1.0);
     p.circle_filled(led, 9.0 * a.max(0.01), dim(col, 0.25 * a));
     p.circle_filled(led, 4.0, if a > 0.05 { col } else { dim(col, 0.15) });
@@ -338,17 +338,17 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
     let lift = if dragging { vec2(0.0, -4.0) } else { vec2(0.0, 0.0) };
     let rect_d = rect.translate(lift);
     p.rect_filled(rect.translate(vec2(0.0, 4.0)), 12.0, dim(Color32::BLACK, if dragging { 0.5 } else { 0.35 }));
-    p.rect_filled(rect_d, 12.0, PLATE);
-    p.line_segment([rect_d.left_top() + vec2(12.0, 0.8), rect_d.right_top() + vec2(-12.0, 0.8)], Stroke::new(1.2_f32, PLATE_HI));
+    p.rect_filled(rect_d, 12.0, PLATE());
+    p.line_segment([rect_d.left_top() + vec2(12.0, 0.8), rect_d.right_top() + vec2(-12.0, 0.8)], Stroke::new(1.2_f32, PLATE_HI()));
     let stripe = Rect::from_min_size(rect_d.left_top() + vec2(14.0, 12.0), vec2(w - 28.0, 4.0));
     p.rect_filled(stripe, 2.0, if on { accent } else { dim(accent, 0.3) });
     for c in [rect_d.left_top() + vec2(8.0, 8.0), rect_d.right_top() + vec2(-8.0, 8.0), rect_d.left_bottom() + vec2(8.0, -8.0), rect_d.right_bottom() + vec2(-8.0, -8.0)] {
         widgets::screw(&p, c);
     }
     let outline = if selected || dragging {
-        Stroke::new(2.0_f32, PATINA)
+        Stroke::new(2.0_f32, PATINA())
     } else if bg.hovered() {
-        Stroke::new(1.0_f32, dim(PATINA, 0.5))
+        Stroke::new(1.0_f32, dim(PATINA(), 0.5))
     } else {
         Stroke::new(1.0_f32, dim(Color32::BLACK, 0.4))
     };
@@ -356,8 +356,8 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
 
     let name = pedal_name(&s.spec.kind);
     let name = if name.chars().count() > 18 { format!("{}…", name.chars().take(17).collect::<String>()) } else { name };
-    p.text(pos2(rect_d.center().x, rect_d.top() + 32.0), Align2::CENTER_CENTER, name, display(17.0), if on { INK } else { INK_MUTED });
-    p.text(pos2(rect_d.center().x, rect_d.top() + 50.0), Align2::CENTER_CENTER, tr(kind_label), FontId::proportional(11.5), INK_MUTED);
+    p.text(pos2(rect_d.center().x, rect_d.top() + 32.0), Align2::CENTER_CENTER, name, display(17.0), if on { INK() } else { INK_MUTED() });
+    p.text(pos2(rect_d.center().x, rect_d.top() + 50.0), Align2::CENTER_CENTER, tr(kind_label), FontId::proportional(11.5), INK_MUTED());
 
     let inner = Rect::from_min_max(rect_d.left_top() + vec2(8.0, 62.0), rect_d.right_bottom() - vec2(8.0, 8.0));
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Center)));
@@ -370,7 +370,7 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
             None => String::new(),
         };
         child.add_space(40.0);
-        child.label(RichText::new(msg).small().color(INK_MUTED));
+        child.label(RichText::new(msg).small().color(INK_MUTED()));
     } else {
         for row in knob_ids.chunks(2) {
             child.horizontal(|ui| {
@@ -403,7 +403,7 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
     for (n, line) in choices.iter().enumerate() {
         let y = if two_rows { rect_d.bottom() - 64.0 } else { rect_d.bottom() - 70.0 - (choices.len() - 1 - n) as f32 * 15.0 };
         let line = if line.chars().count() > 26 { format!("{}…", line.chars().take(25).collect::<String>()) } else { line.clone() };
-        p.text(pos2(rect_d.center().x, y), Align2::CENTER_CENTER, line, FontId::proportional(12.0), if on { INK_MUTED } else { dim(INK_MUTED, 0.5) });
+        p.text(pos2(rect_d.center().x, y), Align2::CENTER_CENTER, line, FontId::proportional(12.0), if on { INK_MUTED() } else { dim(INK_MUTED(), 0.5) });
     }
     child.with_layout(Layout::bottom_up(Align::Center), |ui| {
         if widgets::footswitch(ui, on, accent).clicked() {
@@ -412,8 +412,8 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
     });
     if warn {
         let c = rect_d.right_top() + vec2(-22.0, 32.0);
-        p.circle_filled(c, 7.0, if s.error.is_some() { SIGNAL } else { BRASS });
-        p.text(c, Align2::CENTER_CENTER, "!", display(13.0), BG);
+        p.circle_filled(c, 7.0, if s.error.is_some() { SIGNAL() } else { BRASS() });
+        p.text(c, Align2::CENTER_CENTER, "!", display(13.0), BG());
     }
     let bg = bg.on_hover_text(tr("Clique para editar · arraste para mudar a ordem"));
     (rect, act, bg)
@@ -429,9 +429,9 @@ fn tuning_names(semis: i32, bass: bool) -> String {
 }
 
 fn hint(ui: &mut egui::Ui, main: &str, small: &str) {
-    ui.label(RichText::new(main).color(INK));
+    ui.label(RichText::new(main).color(INK()));
     if !small.is_empty() {
-        ui.label(RichText::new(small).small().color(INK_MUTED));
+        ui.label(RichText::new(small).small().color(INK_MUTED()));
     }
     ui.add_space(6.0);
 }
@@ -507,10 +507,10 @@ fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: In
             widgets::caption(ui, "Redução");
             let (r, _) = ui.allocate_exact_size(vec2(180.0, 10.0), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(r.expand(2.0), 3.0, WELL);
+            p.rect_filled(r.expand(2.0), 3.0, WELL());
             let f = (gr / 24.0).clamp(0.0, 1.0);
-            p.rect_filled(Rect::from_min_size(pos2(r.right() - r.width() * f, r.top()), vec2(r.width() * f, r.height())), 2.0, BRASS);
-            ui.label(RichText::new(format!("−{gr:.1} dB")).small().color(INK_MUTED));
+            p.rect_filled(Rect::from_min_size(pos2(r.right() - r.width() * f, r.top()), vec2(r.width() * f, r.height())), 2.0, BRASS());
+            ui.label(RichText::new(format!("−{gr:.1} dB")).small().color(INK_MUTED()));
         });
     }
 }
@@ -543,7 +543,7 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
                 }
                 ParamKind::Choice(opts) => {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(tr(d.name)).color(INK_MUTED));
+                        ui.label(RichText::new(tr(d.name)).color(INK_MUTED()));
                         let mut idx = (s.shared.p(k).round() as usize).min(opts.len() - 1);
                         // Poucas opções: botões lado a lado. Muitas (ex.: 12 tons): lista suspensa.
                         let changed = if opts.len() <= 4 {
@@ -570,7 +570,7 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
     if let Some(vst) = s.vst.as_mut() {
         let SlotKind::Vst3 { parametros, .. } = &mut s.spec.kind else { return };
         ui.add_space(6.0);
-        ui.label(RichText::new(trf("Parâmetros do plugin ({})", &[&vst.params.len()])).color(INK_MUTED));
+        ui.label(RichText::new(trf("Parâmetros do plugin ({})", &[&vst.params.len()])).color(INK_MUTED()));
         egui::Grid::new(("vstgrid", i)).num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
             for p in vst.params.iter_mut() {
                 ui.label(format!("{} {}", p.name, p.unit).trim().to_string());

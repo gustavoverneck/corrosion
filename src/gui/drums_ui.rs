@@ -112,14 +112,14 @@ impl App {
         // Barra da aba: modo, MIDI e o que mostrar embaixo.
         ui.horizontal(|ui| {
             let mut m = if self.drum.modo == DrumMode::Midi { 0 } else { 1 };
-            if widgets::segmented(ui, &["Bateria eletrônica / MIDI", "Bateria microfonada"], &mut m, PATINA) {
+            if widgets::segmented(ui, &["Bateria eletrônica / MIDI", "Bateria microfonada"], &mut m, PATINA()) {
                 self.drum.modo = if m == 0 { DrumMode::Midi } else { DrumMode::Microfonada };
                 self.apply_capture();
             }
             ui.add_space(12.0);
             let mut v = self.drum_view as usize;
             let first = if self.drum.modo == DrumMode::Midi { "Peças" } else { "Microfones" };
-            if widgets::segmented(ui, &[first, "Efeitos da mixagem"], &mut v, STEEL) {
+            if widgets::segmented(ui, &[first, "Efeitos da mixagem"], &mut v, STEEL()) {
                 self.drum_view = v as u8;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -150,7 +150,7 @@ impl App {
         }
         self.midi_flash = (self.midi_flash - 0.08).max(0.0);
         let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-        ui.painter().circle_filled(r.center(), 5.0, if self.midi_flash > 0.0 { dim(PATINA, 0.3 + 0.7 * self.midi_flash) } else { dim(PATINA, 0.15) });
+        ui.painter().circle_filled(r.center(), 5.0, if self.midi_flash > 0.0 { dim(PATINA(), 0.3 + 0.7 * self.midi_flash) } else { dim(PATINA(), 0.15) });
         let current = self.midi_conn.as_ref().map(|c| c.name.clone());
         let label = current.clone().unwrap_or_else(|| tr("Nenhuma entrada MIDI").to_string());
         let mut pick: Option<Option<String>> = None;
@@ -223,21 +223,21 @@ impl App {
                     self.flash[i] = (self.flash[i] - 0.06).max(0.0);
                     let sel = self.drum_sel == i;
                     let p = ui.painter();
-                    let base = if sel { PLATE_HI } else { PLATE };
+                    let base = if sel { PLATE_HI() } else { PLATE() };
                     p.rect_filled(rect, 10.0, base);
                     if self.flash[i] > 0.0 {
-                        p.rect_filled(rect, 10.0, dim(BRASS, 0.55 * self.flash[i]));
+                        p.rect_filled(rect, 10.0, dim(BRASS(), 0.55 * self.flash[i]));
                     }
-                    let stroke = if self.learn == Some(i) { Stroke::new(2.0_f32, SIGNAL) } else if sel { Stroke::new(2.0_f32, PATINA) } else { Stroke::new(1.0_f32, dim(Color32::BLACK, 0.4)) };
+                    let stroke = if self.learn == Some(i) { Stroke::new(2.0_f32, SIGNAL()) } else if sel { Stroke::new(2.0_f32, PATINA()) } else { Stroke::new(1.0_f32, dim(Color32::BLACK, 0.4)) };
                     p.rect_stroke(rect, 10.0, stroke, StrokeKind::Inside);
                     let spec = &self.drum.pecas[i];
-                    p.text(rect.center_top() + vec2(0.0, 20.0), Align2::CENTER_CENTER, tr_drum(PIECES[i].name), display(16.0), INK);
+                    p.text(rect.center_top() + vec2(0.0, 20.0), Align2::CENTER_CENTER, tr_drum(PIECES[i].name), display(16.0), INK());
                     let src = match &spec.fonte {
                         PieceSource::Kit { kit, som } => format!("{} · {}", tr(kit), tr_drum(som)),
                         PieceSource::Arquivo { arquivo } => arquivo.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
                         PieceSource::Nenhum => tr("sem som").to_string(),
                     };
-                    p.text(rect.center_top() + vec2(0.0, 40.0), Align2::CENTER_CENTER, super::short(&src, 24), FontId::proportional(11.5), INK_MUTED);
+                    p.text(rect.center_top() + vec2(0.0, 40.0), Align2::CENTER_CENTER, super::short(&src, 24), FontId::proportional(11.5), INK_MUTED());
                     let notes = if self.learn == Some(i) {
                         tr("toque o pad…").to_string()
                     } else if spec.notas.is_empty() {
@@ -245,7 +245,7 @@ impl App {
                     } else {
                         spec.notas.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" · ")
                     };
-                    p.text(rect.center_bottom() - vec2(0.0, 14.0), Align2::CENTER_CENTER, notes, FontId::proportional(11.5), if self.learn == Some(i) { SIGNAL } else { dim(INK_MUTED, 0.8) });
+                    p.text(rect.center_bottom() - vec2(0.0, 14.0), Align2::CENTER_CENTER, notes, FontId::proportional(11.5), if self.learn == Some(i) { SIGNAL() } else { dim(INK_MUTED(), 0.8) });
                     let resp = resp.on_hover_text(tr("Clique para tocar e editar · Shift+clique toca fraco"));
                     if resp.clicked() {
                         let soft = ui.input(|x| x.modifiers.shift);
@@ -262,7 +262,7 @@ impl App {
             }
         }
         if !audio {
-            ui.label(RichText::new(tr("Ligue o áudio para ouvir o kit.")).color(INK_MUTED));
+            ui.label(RichText::new(tr("Ligue o áudio para ouvir o kit.")).color(INK_MUTED()));
         }
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
@@ -327,7 +327,7 @@ impl App {
                 });
             }
             if let PieceSource::Arquivo { arquivo } = &spec.fonte {
-                ui.label(RichText::new(super::short(&arquivo.display().to_string(), 40)).small().color(INK_MUTED)).on_hover_text(arquivo.display().to_string());
+                ui.label(RichText::new(super::short(&arquivo.display().to_string(), 40)).small().color(INK_MUTED())).on_hover_text(arquivo.display().to_string());
             }
             if let Some(s) = new_src {
                 spec.fonte = s;
@@ -339,17 +339,17 @@ impl App {
             ui.spacing_mut().item_spacing.x = 18.0;
             let spec = &mut self.drum.pecas[i];
             let mut v = spec.volume_db;
-            if widgets::knob(ui, egui::Id::new(("pv", i)), &VOL, &mut v, 52.0, PATINA).changed() {
+            if widgets::knob(ui, egui::Id::new(("pv", i)), &VOL, &mut v, 52.0, PATINA()).changed() {
                 spec.volume_db = v;
                 changed = true;
             }
             let mut t = spec.afinacao;
-            if widgets::knob(ui, egui::Id::new(("pt", i)), &TUNE, &mut t, 52.0, COPPER).changed() {
+            if widgets::knob(ui, egui::Id::new(("pt", i)), &TUNE, &mut t, 52.0, COPPER()).changed() {
                 spec.afinacao = (t * 10.0).round() / 10.0;
                 changed = true;
             }
             let mut p = spec.pan * 100.0;
-            if widgets::knob(ui, egui::Id::new(("pp", i)), &PAN, &mut p, 52.0, STEEL).changed() {
+            if widgets::knob(ui, egui::Id::new(("pp", i)), &PAN, &mut p, 52.0, STEEL()).changed() {
                 spec.pan = p / 100.0;
                 changed = true;
             }
@@ -418,7 +418,7 @@ impl App {
     }
 
     fn ui_kit_options(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(tr("Kit inteiro")).font(display(16.0)).color(PATINA));
+        ui.label(RichText::new(tr("Kit inteiro")).font(display(16.0)).color(PATINA()));
         ui.horizontal(|ui| {
             let mut pick: Option<usize> = None;
             egui::ComboBox::from_id_salt("whole_kit").width(150.0).selected_text(tr("Usar o kit…")).show_ui(ui, |ui| {
@@ -454,22 +454,22 @@ impl App {
             let opts = [(0.6f32, "Leve"), (1.0, "Normal"), (1.6, "Firme")];
             let mut idx = opts.iter().enumerate().min_by(|a, b| (a.1 .0 - self.drum.curva).abs().total_cmp(&(b.1 .0 - self.drum.curva).abs())).map(|x| x.0).unwrap_or(1);
             let labels: Vec<&str> = opts.iter().map(|o| o.1).collect();
-            if widgets::segmented(ui, &labels, &mut idx, PATINA) {
+            if widgets::segmented(ui, &labels, &mut idx, PATINA()) {
                 self.drum.curva = opts[idx].0;
                 self.master.drums.apply_pieces(&self.drum);
             }
         });
-        ui.label(RichText::new(tr("Leve: toques suaves já soam forte. Firme: é preciso bater mais para chegar ao volume máximo.")).small().color(INK_MUTED));
+        ui.label(RichText::new(tr("Leve: toques suaves já soam forte. Firme: é preciso bater mais para chegar ao volume máximo.")).small().color(INK_MUTED()));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if widgets::toggle(ui, &mut self.drum.pedal_invertido, "Pedal do chimbal invertido", PATINA).changed() {
+            if widgets::toggle(ui, &mut self.drum.pedal_invertido, "Pedal do chimbal invertido", PATINA()).changed() {
                 self.master.drums.apply_pieces(&self.drum);
             }
         });
         let pedal = self.master.drums.pedal.load(Ordering::Relaxed);
-        ui.label(RichText::new(trf("Pedal do chimbal (CC4): {}", &[&pedal])).small().color(INK_MUTED));
+        ui.label(RichText::new(trf("Pedal do chimbal (CC4): {}", &[&pedal])).small().color(INK_MUTED()));
         ui.add_space(6.0);
-        ui.label(RichText::new(tr("Baterias eletrônicas usam o mapa General MIDI: as notas já vêm certas. Se uma peça tocar o som errado, use Aprender nota.")).small().color(INK_MUTED));
+        ui.label(RichText::new(tr("Baterias eletrônicas usam o mapa General MIDI: as notas já vêm certas. Se uma peça tocar o som errado, use Aprender nota.")).small().color(INK_MUTED()));
     }
 
     fn ui_mics(&mut self, ui: &mut egui::Ui, shared: &crate::drumkit::DrumShared) {
@@ -483,7 +483,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for i in 0..n {
                     let sel = self.mic_sel == i;
-                    let frame = egui::Frame::new().fill(if sel { PLATE_HI } else { PLATE }).corner_radius(10).inner_margin(8).stroke(Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { PATINA } else { dim(Color32::BLACK, 0.4) }));
+                    let frame = egui::Frame::new().fill(if sel { PLATE_HI() } else { PLATE() }).corner_radius(10).inner_margin(8).stroke(Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { PATINA() } else { dim(Color32::BLACK, 0.4) }));
                     let r = frame.show(ui, |ui| {
                         ui.set_width(strip_w);
                         ui.vertical_centered(|ui| {
@@ -503,7 +503,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 for (k, label) in ["G", "EQ", "C"].into_iter().enumerate() {
                                     let on = !m.fx[k].bypassed();
-                                    let b = egui::Button::new(RichText::new(label).small().color(if on { BG } else { INK_MUTED })).fill(if on { PATINA } else { WELL }).min_size(vec2(28.0, 20.0));
+                                    let b = egui::Button::new(RichText::new(label).small().color(if on { BG() } else { INK_MUTED() })).fill(if on { PATINA() } else { WELL() }).min_size(vec2(28.0, 20.0));
                                     let tip = [tr("Gate (corta o vazamento entre as notas)"), tr("Equalizador"), tr("Compressor")][k];
                                     if ui.add(b).on_hover_text(tip).clicked() {
                                         m.fx[k].bypass.store(on, Ordering::Relaxed);
@@ -514,11 +514,11 @@ impl App {
                                 ui.spacing_mut().item_spacing.x = 0.0;
                                 ui.add_space((strip_w - 140.0) / 2.0);
                                 let mut g = m.gain_db.get();
-                                if widgets::knob_compact(ui, &MIC_GAIN, &mut g, 30.0, PATINA).changed() {
+                                if widgets::knob_compact(ui, &MIC_GAIN, &mut g, 30.0, PATINA()).changed() {
                                     m.gain_db.set(g);
                                 }
                                 let mut p = m.pan.get() * 100.0;
-                                if widgets::knob_compact(ui, &PAN, &mut p, 30.0, STEEL).changed() {
+                                if widgets::knob_compact(ui, &PAN, &mut p, 30.0, STEEL()).changed() {
                                     m.pan.set(p / 100.0);
                                 }
                             });
@@ -532,11 +532,11 @@ impl App {
                             ui.horizontal(|ui| {
                                 let mut mute = m.mute.load(Ordering::Relaxed);
                                 let mut solo = m.solo.load(Ordering::Relaxed);
-                                if ui.add(egui::Button::new(RichText::new("M").color(if mute { BG } else { INK })).fill(if mute { SIGNAL } else { WELL }).min_size(vec2(40.0, 22.0))).on_hover_text(tr("Mudo")).clicked() {
+                                if ui.add(egui::Button::new(RichText::new("M").color(if mute { BG() } else { INK() })).fill(if mute { SIGNAL() } else { WELL() }).min_size(vec2(40.0, 22.0))).on_hover_text(tr("Mudo")).clicked() {
                                     mute = !mute;
                                     m.mute.store(mute, Ordering::Relaxed);
                                 }
-                                if ui.add(egui::Button::new(RichText::new("S").color(if solo { BG } else { INK })).fill(if solo { BRASS } else { WELL }).min_size(vec2(40.0, 22.0))).on_hover_text(tr("Solo: ouvir só este microfone")).clicked() {
+                                if ui.add(egui::Button::new(RichText::new("S").color(if solo { BG() } else { INK() })).fill(if solo { BRASS() } else { WELL() }).min_size(vec2(40.0, 22.0))).on_hover_text(tr("Solo: ouvir só este microfone")).clicked() {
                                     solo = !solo;
                                     m.solo.store(solo, Ordering::Relaxed);
                                 }
@@ -551,7 +551,7 @@ impl App {
                     }
                 }
                 if n < MAX_MICS {
-                    let b = egui::Button::new(RichText::new(tr("+\nMicrofone")).color(INK_MUTED)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.5_f32, PLATE_HI)).min_size(vec2(90.0, 120.0)).corner_radius(10);
+                    let b = egui::Button::new(RichText::new(tr("+\nMicrofone")).color(INK_MUTED())).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.5_f32, PLATE_HI())).min_size(vec2(90.0, 120.0)).corner_radius(10);
                     if ui.add(b).clicked() {
                         let next = self.drum.microfones.iter().map(|m| m.canal + 1).max().unwrap_or(0);
                         let mut m: MicSpec = crate::drumkit::default_mics().pop().unwrap();
@@ -581,7 +581,7 @@ impl App {
         }
         let max_ch = self.drum.microfones.iter().map(|m| m.canal + 1).max().unwrap_or(1);
         if max_ch > in_ch && self.devices.is_some() {
-            ui.label(RichText::new(trf("A entrada escolhida tem {} canais: microfones em entradas acima disso ficam em silêncio.", &[&in_ch])).small().color(BRASS));
+            ui.label(RichText::new(trf("A entrada escolhida tem {} canais: microfones em entradas acima disso ficam em silêncio.", &[&in_ch])).small().color(BRASS()));
         }
         ui.add_space(8.0);
         // Detalhes do microfone selecionado: gate, equalizador e compressor.
@@ -594,11 +594,11 @@ impl App {
         ui.horizontal_top(|ui| {
             for (k, title, kind) in [(0usize, "Gate", crate::dsp::effects::BuiltinKind::Gate), (1, "Equalizador", crate::dsp::effects::BuiltinKind::Eq), (2, "Compressor", crate::dsp::effects::BuiltinKind::Compressor)] {
                 let sh = shared.mics[i].fx[k].clone();
-                egui::Frame::new().fill(PANEL).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                egui::Frame::new().fill(PANEL()).corner_radius(8).inner_margin(8).show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             let mut on = !sh.bypassed();
-                            if widgets::toggle(ui, &mut on, title, PATINA).changed() {
+                            if widgets::toggle(ui, &mut on, title, PATINA()).changed() {
                                 sh.bypass.store(!on, Ordering::Relaxed);
                             }
                         });
@@ -607,7 +607,7 @@ impl App {
                             for (pi, d) in kind.defs().iter().enumerate() {
                                 if matches!(d.kind, ParamKind::Linear | ParamKind::Log) {
                                     let mut v = sh.p(pi);
-                                    if widgets::knob(ui, egui::Id::new(("mfx", i, k, pi)), d, &mut v, 34.0, PATINA).changed() {
+                                    if widgets::knob(ui, egui::Id::new(("mfx", i, k, pi)), d, &mut v, 34.0, PATINA()).changed() {
                                         sh.params[pi].set(v);
                                     }
                                 }
@@ -618,7 +618,7 @@ impl App {
             }
         });
         if self.running.is_none() {
-            ui.label(RichText::new(tr("Ligue o áudio para ouvir os microfones.")).color(INK_MUTED));
+            ui.label(RichText::new(tr("Ligue o áudio para ouvir os microfones.")).color(INK_MUTED()));
         }
         let _ = (pos2(0.0, 0.0), Rect::NOTHING);
     }

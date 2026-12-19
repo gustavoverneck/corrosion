@@ -52,6 +52,8 @@ pub struct Settings {
     pub language: Lang,
     /// Tamanho da interface (1.0 = 100%).
     pub ui_scale: f32,
+    /// Tema de cores (id de `theme::THEMES`).
+    pub theme: String,
     /// Abre com as pedaleiras e o ritmo como estavam ao fechar.
     pub restore_session: bool,
     /// Liga o áudio assim que o app abre.
@@ -81,6 +83,7 @@ impl Default for Settings {
         Self {
             language: Lang::default(),
             ui_scale: 1.0,
+            theme: crate::theme::DEFAULT_THEME.to_string(),
             restore_session: true,
             auto_start: false,
             start_instrument: None,

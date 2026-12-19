@@ -48,13 +48,13 @@ pub(crate) const CREDITS: [&str; 4] = [
 
 fn row(ui: &mut egui::Ui, label: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        ui.add_sized([190.0, 24.0], egui::Label::new(RichText::new(tr(label)).color(INK)).wrap());
+        ui.add_sized([190.0, 24.0], egui::Label::new(RichText::new(tr(label)).color(INK())).wrap());
         add(ui);
     });
     if !help.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(198.0);
-            ui.label(RichText::new(tr(help)).small().color(INK_MUTED));
+            ui.label(RichText::new(tr(help)).small().color(INK_MUTED()));
         });
     }
     ui.add_space(8.0);
@@ -62,7 +62,7 @@ fn row(ui: &mut egui::Ui, label: &str, help: &str, add: impl FnOnce(&mut egui::U
 
 fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(tr(title)).font(display(16.0)).color(PATINA));
+    ui.label(RichText::new(tr(title)).font(display(16.0)).color(PATINA()));
     ui.add_space(6.0);
 }
 
@@ -72,14 +72,14 @@ impl App {
             return;
         }
         let modal = egui::Modal::new(egui::Id::new("settings"))
-            .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, PLATE_HI)).corner_radius(12).inner_margin(0))
+            .frame(egui::Frame::new().fill(PANEL()).stroke(Stroke::new(1.0_f32, PLATE_HI())).corner_radius(12).inner_margin(0))
             .show(ctx, |ui| {
                 ui.set_width(860.0);
                 ui.set_height(560.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     // Navegação
-                    egui::Frame::new().fill(BG).corner_radius(egui::CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }).inner_margin(egui::Margin::symmetric(10, 14)).show(ui, |ui| {
+                    egui::Frame::new().fill(BG()).corner_radius(egui::CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }).inner_margin(egui::Margin::symmetric(10, 14)).show(ui, |ui| {
                         ui.set_width(200.0);
                         ui.set_min_height(532.0);
                         ui.vertical(|ui| {
@@ -87,8 +87,8 @@ impl App {
                         ui.add_space(10.0);
                         for (page, name, sub) in PAGES {
                             let sel = self.page == page;
-                            let b = egui::Button::new(RichText::new(tr(name)).color(if sel { INK } else { INK_MUTED }))
-                                .fill(if sel { PLATE_HI } else { egui::Color32::TRANSPARENT })
+                            let b = egui::Button::new(RichText::new(tr(name)).color(if sel { INK() } else { INK_MUTED() }))
+                                .fill(if sel { PLATE_HI() } else { egui::Color32::TRANSPARENT })
                                 .stroke(Stroke::NONE)
                                 .min_size(vec2(180.0, 32.0))
                                 .corner_radius(6);
@@ -144,9 +144,19 @@ impl App {
         row(ui, "Idioma", "", |ui| {
             let mut i = Lang::ALL.iter().position(|l| *l == s.language).unwrap_or(0);
             let names: Vec<&str> = Lang::ALL.iter().map(|l| l.native_name()).collect();
-            if widgets::segmented(ui, &names, &mut i, PATINA) {
+            if widgets::segmented(ui, &names, &mut i, PATINA()) {
                 s.language = Lang::ALL[i];
             }
+        });
+        row(ui, "Tema", "As cores do app inteiro. Óxido é o tema claro, para usar de dia.", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                for t in crate::theme::THEMES.iter() {
+                    if theme_swatch(ui, t, s.theme == t.id).clicked() {
+                        s.theme = t.id.to_string();
+                    }
+                }
+            });
         });
         row(ui, "Tamanho da interface", "Aumente se os textos estiverem pequenos na sua tela.", |ui| {
             let mut pct = (s.ui_scale * 100.0).round();
@@ -156,10 +166,10 @@ impl App {
         });
         section(ui, "Ao abrir o Corrosion");
         row(ui, "Restaurar a sessão", "Abre com as pedaleiras de cada instrumento e o ritmo como estavam ao fechar.", |ui| {
-            widgets::toggle(ui, &mut s.restore_session, "", PATINA);
+            widgets::toggle(ui, &mut s.restore_session, "", PATINA());
         });
         row(ui, "Ligar o áudio sozinho", "Começa a tocar assim que o app abre.", |ui| {
-            widgets::toggle(ui, &mut s.auto_start, "", PATINA);
+            widgets::toggle(ui, &mut s.auto_start, "", PATINA());
         });
         row(ui, "Instrumento inicial", "", |ui| {
             let label = match s.start_instrument {
@@ -202,7 +212,7 @@ impl App {
                 ""
             };
             if !help.is_empty() {
-                ui.label(RichText::new(tr(help)).small().color(if c.host.contains("exclusivo") { BRASS } else { INK_MUTED }));
+                ui.label(RichText::new(tr(help)).small().color(if c.host.contains("exclusivo") { BRASS() } else { INK_MUTED() }));
                 ui.add_space(6.0);
             }
             if let Some(d) = &self.devices {
@@ -254,7 +264,7 @@ impl App {
         ui.add_space(10.0);
         section(ui, "Proteção e diagnóstico");
         row(ui, "Limitador na saída", "Segura picos acima de −1 dB. Protege ouvidos e alto-falantes.", |ui| {
-            widgets::toggle(ui, &mut self.settings.limiter, "", PATINA);
+            widgets::toggle(ui, &mut self.settings.limiter, "", PATINA());
         });
         row(ui, "Diagnóstico", "Contadores de falhas e tempos da placa, para copiar e enviar.", |ui| {
             if ui.button(tr("Abrir diagnóstico…")).clicked() {
@@ -269,7 +279,7 @@ impl App {
         let changed = self.pending_cfg != self.cfg;
         ui.horizontal(|ui| {
             let label = if running { tr("Aplicar e reiniciar o áudio") } else { tr("Aplicar") };
-            if ui.add_enabled(changed, egui::Button::new(RichText::new(label).color(BG)).fill(PATINA)).clicked() {
+            if ui.add_enabled(changed, egui::Button::new(RichText::new(label).color(BG())).fill(PATINA())).clicked() {
                 self.cfg = self.pending_cfg.clone();
                 self.settings.audio = Some(self.cfg.clone());
                 if running {
@@ -283,13 +293,13 @@ impl App {
                 self.refresh_devices();
             }
         });
-        ui.label(RichText::new(tr("A placa escolhida fica salva e é usada sempre que o Corrosion abrir.")).small().color(INK_MUTED));
+        ui.label(RichText::new(tr("A placa escolhida fica salva e é usada sempre que o Corrosion abrir.")).small().color(INK_MUTED()));
     }
 
     fn page_recording(&mut self, ui: &mut egui::Ui) {
         let locked = self.recorder().is_some_and(|r| r.busy());
         if locked {
-            ui.label(RichText::new(tr("Pare a gravação para mudar estas opções.")).color(BRASS));
+            ui.label(RichText::new(tr("Pare a gravação para mudar estas opções.")).color(BRASS()));
         }
         let sr = self.running.as_ref().map(|r| r.sample_rate).unwrap_or(self.cfg.sample_rate);
         let folder = self.settings.folders.recordings.clone();
@@ -299,7 +309,7 @@ impl App {
             row(ui, "Formato", "", |ui| {
                 let mut fi = Format::available().iter().position(|f| *f == s.format).unwrap_or(0);
                 let labels: Vec<&str> = Format::available().iter().map(|f| f.label()).collect();
-                if widgets::segmented(ui, &labels, &mut fi, PATINA) {
+                if widgets::segmented(ui, &labels, &mut fi, PATINA()) {
                     s.format = Format::available()[fi];
                 }
             });
@@ -310,7 +320,7 @@ impl App {
             ui.add_space(8.0);
             row(ui, "Canais", "Mono deixa o arquivo com metade do tamanho; o sinal direto é sempre mono.", |ui| {
                 let mut i = if s.mono { 1 } else { 0 };
-                if widgets::segmented(ui, &["Estéreo", "Mono"], &mut i, PATINA) {
+                if widgets::segmented(ui, &["Estéreo", "Mono"], &mut i, PATINA()) {
                     s.mono = i == 1;
                 }
             });
@@ -318,12 +328,12 @@ impl App {
                 ui.label(trf("{} Hz, a mesma da placa de som", &[&sr]));
             });
             section(ui, "O que gravar");
-            ui.label(RichText::new(tr("Cada opção marcada vira um arquivo separado.")).small().color(INK_MUTED));
+            ui.label(RichText::new(tr("Cada opção marcada vira um arquivo separado.")).small().color(INK_MUTED()));
             ui.add_space(4.0);
             ui.checkbox(&mut s.sources.mix, tr("Tudo o que você ouve (com ritmo e looper)"));
             ui.checkbox(&mut s.sources.instrument, tr("Só o instrumento, com efeitos"));
             ui.checkbox(&mut s.sources.direct, tr("Sinal direto da placa, sem efeitos"));
-            ui.label(RichText::new(tr("O sinal direto serve para refazer o timbre depois (reamp), passando o arquivo de novo pelos efeitos.")).small().color(INK_MUTED));
+            ui.label(RichText::new(tr("O sinal direto serve para refazer o timbre depois (reamp), passando o arquivo de novo pelos efeitos.")).small().color(INK_MUTED()));
             section(ui, "Ao começar");
             ui.checkbox(&mut s.start_rhythm, tr("Começar o ritmo junto"));
         });
@@ -343,7 +353,7 @@ impl App {
         ui.label(tr("Gravações"));
         folder_row(ui, &mut f.recordings, &def.recordings, FolderTarget::Recordings, req);
         section(ui, "Onde procurar ao adicionar");
-        ui.label(RichText::new(tr("A janela de escolher arquivo abre direto nestas pastas.")).small().color(INK_MUTED));
+        ui.label(RichText::new(tr("A janela de escolher arquivo abre direto nestas pastas.")).small().color(INK_MUTED()));
         ui.add_space(4.0);
         let mut rows = vec![("Amplificadores NAM", &mut f.nam, FolderTarget::Nam), ("Respostas ao impulso (IR)", &mut f.ir, FolderTarget::Ir)];
         if !crate::platform::ANDROID {
@@ -357,7 +367,7 @@ impl App {
         section(ui, "Configurações");
         if let Some(p) = crate::settings::settings_path() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(short(&p.display().to_string(), 70)).small().color(INK_MUTED));
+                ui.label(RichText::new(short(&p.display().to_string(), 70)).small().color(INK_MUTED()));
                 if crate::platform::can_reveal() && ui.small_button(tr("Abrir")).clicked() {
                     if let Some(d) = p.parent() {
                         let _ = std::fs::create_dir_all(d);
@@ -383,7 +393,7 @@ impl App {
                 ui.label(RichText::new(&report).monospace().size(12.5));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(tr("Copiar diagnóstico")).color(BG)).fill(PATINA)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(tr("Copiar diagnóstico")).color(BG())).fill(PATINA())).clicked() {
                         ctx.copy_text(report.clone());
                         self.notify(tr("Diagnóstico copiado."), None);
                     }
@@ -395,7 +405,7 @@ impl App {
                         d.reset_minpad();
                     }
                 });
-                ui.label(RichText::new(tr("Os contadores começam depois do primeiro segundo com o áudio ligado.")).small().color(INK_MUTED));
+                ui.label(RichText::new(tr("Os contadores começam depois do primeiro segundo com o áudio ligado.")).small().color(INK_MUTED()));
             });
         self.show_diag = open;
     }
@@ -433,7 +443,7 @@ impl App {
 
 fn folder_row(ui: &mut egui::Ui, path: &mut PathBuf, default: &PathBuf, target: FolderTarget, req: &mut Option<Request>) {
     ui.horizontal_wrapped(|ui| {
-        ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(short(&path.display().to_string(), 56)).color(INK)).truncate())
+        ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(short(&path.display().to_string(), 56)).color(INK())).truncate())
             .on_hover_text(path.display().to_string());
         if ui.button(tr("Escolher…")).clicked() {
             *req = Some(Request::folder(target, Some(path.clone())));
@@ -454,7 +464,7 @@ fn optional_folder_row(ui: &mut egui::Ui, path: &mut Option<PathBuf>, target: Fo
             Some(p) => short(&p.display().to_string(), 56),
             None => tr("Deixar o sistema escolher").to_string(),
         };
-        ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(txt).color(if path.is_some() { INK } else { INK_MUTED })).truncate());
+        ui.add_sized([360.0, 24.0], egui::Label::new(RichText::new(txt).color(if path.is_some() { INK() } else { INK_MUTED() })).truncate());
         if ui.button(tr("Escolher…")).clicked() {
             *req = Some(Request::folder(target, path.clone()));
         }
@@ -468,13 +478,13 @@ fn page_shortcuts(ui: &mut egui::Ui) {
     let rows = SHORTCUTS;
     egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 10.0]).striped(true).show(ui, |ui| {
         for (k, what) in rows {
-            ui.label(RichText::new(tr(k)).font(display(15.0)).color(PATINA));
+            ui.label(RichText::new(tr(k)).font(display(15.0)).color(PATINA()));
             ui.label(tr(what));
             ui.end_row();
         }
     });
     ui.add_space(8.0);
-    ui.label(RichText::new(tr("Os atalhos de uma letra não funcionam enquanto você digita num campo de texto.")).small().color(INK_MUTED));
+    ui.label(RichText::new(tr("Os atalhos de uma letra não funcionam enquanto você digita num campo de texto.")).small().color(INK_MUTED()));
 }
 
 fn page_about(ui: &mut egui::Ui) {
@@ -485,8 +495,30 @@ fn page_about(ui: &mut egui::Ui) {
     ui.add_space(12.0);
     section(ui, "Créditos");
     for line in CREDITS {
-        ui.label(RichText::new(tr(line)).small().color(INK_MUTED));
+        ui.label(RichText::new(tr(line)).small().color(INK_MUTED()));
     }
     ui.add_space(8.0);
-    ui.label(RichText::new(tr("Licença MIT.")).small().color(INK_MUTED));
+    ui.label(RichText::new(tr("Licença MIT.")).small().color(INK_MUTED()));
+}
+
+/// Amostra clicável de um tema: o fundo, a chapa, os dois acentos e o nome.
+fn theme_swatch(ui: &mut egui::Ui, t: &crate::theme::Palette, selected: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(112.0, 64.0), egui::Sense::click());
+    let p = ui.painter();
+    p.rect_filled(rect, 10.0, t.bg);
+    let plate = egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 8.0), egui::vec2(rect.width() - 16.0, 22.0));
+    p.rect_filled(plate, 6.0, t.plate);
+    p.circle_filled(plate.left_center() + egui::vec2(12.0, 0.0), 6.0, t.accent);
+    p.circle_filled(plate.left_center() + egui::vec2(28.0, 0.0), 6.0, t.accent2);
+    p.rect_filled(egui::Rect::from_min_size(plate.left_center() + egui::vec2(42.0, -2.0), egui::vec2(40.0, 4.0)), 2.0, t.ink_muted);
+    p.text(egui::pos2(rect.left() + 10.0, rect.bottom() - 16.0), egui::Align2::LEFT_CENTER, tr(t.name), egui::FontId::proportional(15.0), t.ink);
+    let stroke = if selected {
+        egui::Stroke::new(2.5_f32, PATINA())
+    } else if resp.hovered() {
+        egui::Stroke::new(1.5_f32, INK_MUTED())
+    } else {
+        egui::Stroke::new(1.0_f32, PLATE_HI())
+    };
+    p.rect_stroke(rect, 10.0, stroke, egui::StrokeKind::Inside);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

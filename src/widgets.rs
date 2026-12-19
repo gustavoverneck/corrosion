@@ -123,7 +123,7 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
     let p = ui.painter();
     let active = resp2.hovered() || resp2.dragged();
     // trilho do arco
-    p.add(Shape::line(arc_points(c, r, SWEEP_START, SWEEP_START + SWEEP), Stroke::new(3.0_f32, WELL)));
+    p.add(Shape::line(arc_points(c, r, SWEEP_START, SWEEP_START + SWEEP), Stroke::new(3.0_f32, WELL())));
     // arco do valor (bipolar começa no centro)
     let bipolar = d.min < 0.0 && d.max > 0.0 && matches!(d.kind, ParamKind::Linear | ParamKind::Steps);
     let a_val = SWEEP_START + SWEEP * n;
@@ -133,12 +133,12 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
     }
     // corpo do knob: saia escura + tampa
     let cap = r - 6.0;
-    p.circle_filled(c, cap + 1.5, WELL);
-    p.circle_filled(c, cap, if active { PLATE_HI } else { Color32::from_rgb(0x34, 0x3D, 0x44) });
-    p.circle_stroke(c + vec2(0.0, -0.8), cap - 1.0, Stroke::new(1.0_f32, dim(INK, 0.08)));
+    p.circle_filled(c, cap + 1.5, WELL());
+    p.circle_filled(c, cap, if active { PLATE_HI() } else { Color32::from_rgb(0x34, 0x3D, 0x44) });
+    p.circle_stroke(c + vec2(0.0, -0.8), cap - 1.0, Stroke::new(1.0_f32, dim(INK(), 0.08)));
     // ponteiro de latão
     let dir = vec2(a_val.cos(), a_val.sin());
-    p.line_segment([c + dir * cap * 0.25, c + dir * (cap - 2.0)], Stroke::new(2.5_f32, BRASS));
+    p.line_segment([c + dir * cap * 0.25, c + dir * (cap - 2.0)], Stroke::new(2.5_f32, BRASS()));
 
     let text_top = rect.top() + size + 1.0;
     let val = format_value(d, *value);
@@ -147,9 +147,9 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
         Align2::CENTER_TOP,
         val,
         FontId::new(13.5, egui::FontFamily::Name("semibold".into())),
-        if active { accent } else { INK },
+        if active { accent } else { INK() },
     );
-    p.text(pos2(c.x, text_top + 16.0), Align2::CENTER_TOP, tr(d.name), FontId::proportional(12.5), INK_MUTED);
+    p.text(pos2(c.x, text_top + 16.0), Align2::CENTER_TOP, tr(d.name), FontId::proportional(12.5), INK_MUTED());
     resp2.on_hover_text(tr("Arraste ou use a roda do mouse. Shift: ajuste fino. Duplo clique: valor padrão."))
 }
 
@@ -172,7 +172,7 @@ pub fn footswitch(ui: &mut Ui, on: bool, accent: Color32) -> Response {
     }
     let c = pos2(rect.center().x, rect.bottom() - 17.0);
     let pressed = resp.is_pointer_button_down_on();
-    p.circle_filled(c, 15.0, WELL);
+    p.circle_filled(c, 15.0, WELL());
     p.circle_filled(c, 13.0, if resp.hovered() { Color32::from_rgb(0x9A, 0xA4, 0xA8) } else { Color32::from_rgb(0x7E, 0x88, 0x8D) });
     p.circle_filled(c, if pressed { 7.5 } else { 9.0 }, Color32::from_rgb(0xB8, 0xC0, 0xC2));
     p.circle_stroke(c, 13.0, Stroke::new(1.0_f32, dim(Color32::BLACK, 0.5)));
@@ -184,17 +184,17 @@ pub fn led_meter(ui: &mut Ui, db: f32, width: f32) -> Response {
     let segs = 24;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 10.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect.expand(2.0), 3.0, WELL);
+    p.rect_filled(rect.expand(2.0), 3.0, WELL());
     let gap = 2.0;
     let w = (rect.width() - gap * (segs - 1) as f32) / segs as f32;
     for i in 0..segs {
         let seg_db = -48.0 + 48.0 * (i as f32 + 1.0) / segs as f32;
         let col = if seg_db > -3.0 {
-            SIGNAL
+            SIGNAL()
         } else if seg_db > -12.0 {
-            BRASS
+            BRASS()
         } else {
-            PATINA
+            PATINA()
         };
         let lit = db >= seg_db - 48.0 / segs as f32;
         let x = rect.left() + i as f32 * (w + gap);
@@ -211,13 +211,13 @@ pub fn cable(p: &egui::Painter, a: Pos2, b: Pos2) {
     p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::new(6.0_f32, Color32::from_rgb(0x0A, 0x0C, 0x0E))));
     p.add(egui::epaint::CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::new(4.0_f32, Color32::from_rgb(0x3E, 0x47, 0x4D))));
     let hi: Vec<Pos2> = pts.iter().map(|q| *q + vec2(0.0, -1.0)).collect();
-    p.add(egui::epaint::CubicBezierShape::from_points_stroke([hi[0], hi[1], hi[2], hi[3]], false, Color32::TRANSPARENT, Stroke::new(1.0_f32, dim(INK, 0.18))));
+    p.add(egui::epaint::CubicBezierShape::from_points_stroke([hi[0], hi[1], hi[2], hi[3]], false, Color32::TRANSPARENT, Stroke::new(1.0_f32, dim(INK(), 0.18))));
 }
 
 /// Plugue (jack) na lateral de um pedal.
 pub fn jack(p: &egui::Painter, at: Pos2) {
     p.circle_filled(at, 5.5, Color32::from_rgb(0x9A, 0xA0, 0xA2));
-    p.circle_filled(at, 2.8, WELL);
+    p.circle_filled(at, 2.8, WELL());
 }
 
 /// Pequeno parafuso decorativo nos cantos das chapas.
@@ -234,8 +234,8 @@ pub fn segmented(ui: &mut Ui, options: &[&str], idx: &mut usize, accent: Color32
         ui.spacing_mut().item_spacing.x = 0.0;
         for (i, o) in options.iter().enumerate() {
             let sel = *idx == i;
-            let text = egui::RichText::new(tr(o)).color(if sel { BG } else { INK });
-            let b = egui::Button::new(text).fill(if sel { accent } else { PLATE }).stroke(Stroke::new(1.0_f32, PLATE_HI)).corner_radius(0);
+            let text = egui::RichText::new(tr(o)).color(if sel { BG() } else { INK() });
+            let b = egui::Button::new(text).fill(if sel { accent } else { PLATE() }).stroke(Stroke::new(1.0_f32, PLATE_HI())).corner_radius(0);
             if ui.add(b).clicked() && !sel {
                 *idx = i;
                 changed = true;
@@ -253,10 +253,10 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, accent: Color32) -> Respo
         resp.mark_changed();
     }
     let p = ui.painter();
-    p.rect_filled(rect, 10.0, if *on { dim(accent, 0.55) } else { WELL });
-    p.rect_stroke(rect, 10.0, Stroke::new(1.0_f32, PLATE_HI), StrokeKind::Inside);
+    p.rect_filled(rect, 10.0, if *on { dim(accent, 0.55) } else { WELL() });
+    p.rect_stroke(rect, 10.0, Stroke::new(1.0_f32, PLATE_HI()), StrokeKind::Inside);
     let x = if *on { rect.right() - 10.0 } else { rect.left() + 10.0 };
-    p.circle_filled(pos2(x, rect.center().y), 7.0, if *on { INK } else { INK_MUTED });
+    p.circle_filled(pos2(x, rect.center().y), 7.0, if *on { INK() } else { INK_MUTED() });
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     if !label.is_empty() {
         // O rótulo também liga e desliga (alvo de clique maior).
@@ -294,7 +294,7 @@ pub fn paint_icon(p: &egui::Painter, icon: Icon, c: Pos2, s: f32, col: Color32) 
                 p.line_segment([c + d * r, c + d * (s * 0.46)], Stroke::new(s * 0.16, col));
             }
             p.circle_filled(c, r + s * 0.04, col);
-            p.circle_filled(c, s * 0.14, PANEL);
+            p.circle_filled(c, s * 0.14, PANEL());
         }
         Icon::Record => {
             p.circle_filled(c, s * 0.36, col);
@@ -335,11 +335,11 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, text: &str, fill: Option<Color32>, f
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let enabled = ui.is_enabled();
     let p = ui.painter();
-    let base = fill.unwrap_or(PLATE);
+    let base = fill.unwrap_or(PLATE());
     let bg = if !enabled { dim(base, 0.4) } else if resp.is_pointer_button_down_on() { dim(base, 0.75) } else if resp.hovered() { lighten(base) } else { base };
     p.rect_filled(rect, 6.0, bg);
     if fill.is_none() {
-        p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, if resp.hovered() { dim(PATINA, 0.6) } else { PLATE_HI }), StrokeKind::Inside);
+        p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, if resp.hovered() { dim(PATINA(), 0.6) } else { PLATE_HI() }), StrokeKind::Inside);
     }
     let fg = if enabled { fg } else { dim(fg, 0.45) };
     let ic = pos2(rect.left() + pad.x + icon_w * 0.5, rect.center().y);
@@ -348,7 +348,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, text: &str, fill: Option<Color32>, f
         p.galley(pos2(ic.x + icon_w * 0.5 + gap, rect.center().y - galley.size().y * 0.5), galley, fg);
     }
     if resp.has_focus() {
-        p.rect_stroke(rect.expand(2.0), 7.0, Stroke::new(1.5_f32, PATINA), StrokeKind::Outside);
+        p.rect_stroke(rect.expand(2.0), 7.0, Stroke::new(1.5_f32, PATINA()), StrokeKind::Outside);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -361,13 +361,13 @@ fn lighten(c: Color32) -> Color32 {
 /// Moldura de cartão com título (usada no painel de baixo e nas configurações).
 pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, PLATE))
+        .fill(PANEL())
+        .stroke(Stroke::new(1.0_f32, PLATE()))
         .corner_radius(10)
         .inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 10 })
         .show(ui, |ui| {
             if !title.is_empty() {
-                ui.label(egui::RichText::new(tr(title)).font(display(17.0)).color(INK));
+                ui.label(egui::RichText::new(tr(title)).font(display(17.0)).color(INK()));
             }
             add(ui)
         })
@@ -376,5 +376,18 @@ pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// Rótulo pequeno de grupo ("Entrada", "Saída"...).
 pub fn caption(ui: &mut Ui, text: &str) -> Response {
-    ui.label(egui::RichText::new(tr(text)).small().color(INK_MUTED))
+    ui.label(egui::RichText::new(tr(text)).small().color(INK_MUTED()))
+}
+
+/// O símbolo do Corrosion (C de palheta), ocupando o quadrado `rect`.
+pub fn paint_logo(p: &egui::Painter, rect: egui::Rect, color: Color32) {
+    use crate::logo_mesh::{INDICES, VERTS};
+    let k = rect.width().min(rect.height()) / 512.0;
+    let o = rect.center() - vec2(256.0, 256.0) * k;
+    let mut mesh = egui::Mesh::default();
+    for v in VERTS {
+        mesh.colored_vertex(o + vec2(v[0], v[1]) * k, color);
+    }
+    mesh.indices.extend_from_slice(&INDICES);
+    p.add(egui::Shape::mesh(mesh));
 }

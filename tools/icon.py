@@ -1,41 +1,45 @@
-import cairocffi as cairo, math, os, sys
-# uso: python tools/icon.py android/res [assets/icon]
-out = sys.argv[1]
-def hexc(h): return tuple(int(h[i:i+2],16)/255 for i in (1,3,5))
+# Gera os ícones do Corrosion a partir do símbolo (C de palheta, tools/logo_geom.py):
+# Android (android/res/mipmap-*) e Windows/janela (assets/icon).
+# uso: python tools/icon.py android/res assets/icon
+import os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+import cairocffi as cairo
+from logo_geom import c_round
+
+TILE = (0xE8, 0x69, 0x2E)   # laranja do tema Ferrugem (o padrão)
+MARK = (0x17, 0x18, 0x1A)
+SHAPE = c_round(r=96, cy_off=-34)
+
+def rgb(c): return tuple(v / 255 for v in c)
+
 def draw(size, path):
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
-    c = cairo.Context(s); c.scale(size/512, size/512)
-    # chapa arredondada
-    r=112; x=y=16; w=h=480
+    c = cairo.Context(s); c.scale(size / 512, size / 512)
+    # placa arredondada (cantos de ícone de app)
+    x = y = 16; w = 480; r = 108
+    import math
     c.new_sub_path()
-    c.arc(x+w-r, y+r, r, -math.pi/2, 0); c.arc(x+w-r, y+h-r, r, 0, math.pi/2)
-    c.arc(x+r, y+h-r, r, math.pi/2, math.pi); c.arc(x+r, y+r, r, math.pi, 1.5*math.pi); c.close_path()
-    g = cairo.LinearGradient(0,16,0,496); g.add_color_stop_rgb(0,*hexc('#2C343A')); g.add_color_stop_rgb(1,*hexc('#1B2024'))
-    c.set_source(g); c.fill_preserve()
-    c.set_source_rgb(*hexc('#3B454C')); c.set_line_width(8); c.stroke()
-    # "C" em azinhavre: arco de medidor aberto à direita
-    cx=cy=256; R=150
-    c.set_line_cap(cairo.LINE_CAP_ROUND)
-    c.set_source_rgb(*hexc('#15191C')); c.set_line_width(84)
-    c.arc(cx, cy, R, math.radians(40), math.radians(320)); c.stroke()
-    c.set_source_rgb(*hexc('#5DB7A4')); c.set_line_width(64)
-    c.arc(cx, cy, R, math.radians(40), math.radians(320)); c.stroke()
-    # marcas de escala dentro do arco
-    c.set_source_rgb(*hexc('#8E989E')); c.set_line_width(10)
-    for a in range(60, 301, 40):
-        t=math.radians(a); c.move_to(cx+82*math.cos(t), cy+82*math.sin(t)); c.line_to(cx+100*math.cos(t), cy+100*math.sin(t)); c.stroke()
-    # ponteiro de latão
-    t=math.radians(-40)
-    c.set_source_rgb(*hexc('#C9A24A')); c.set_line_width(22)
-    c.move_to(cx, cy); c.line_to(cx+120*math.cos(t), cy+120*math.sin(t)); c.stroke()
-    c.arc(cx, cy, 30, 0, 2*math.pi); c.fill()
+    c.arc(x + w - r, y + r, r, -math.pi / 2, 0); c.arc(x + w - r, y + w - r, r, 0, math.pi / 2)
+    c.arc(x + r, y + w - r, r, math.pi / 2, math.pi); c.arc(x + r, y + r, r, math.pi, 1.5 * math.pi); c.close_path()
+    c.set_source_rgb(*rgb(TILE)); c.fill()
+    # símbolo a 74% da placa, centralizado
+    c.translate(256, 256); c.scale(0.74, 0.74); c.translate(-256, -256)
+    polys = getattr(SHAPE, 'geoms', [SHAPE])
+    for p in polys:
+        for ring in [p.exterior, *p.interiors]:
+            pts = list(ring.coords)
+            c.move_to(*pts[0])
+            for q in pts[1:]: c.line_to(*q)
+            c.close_path()
+    c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    c.set_source_rgb(*rgb(MARK)); c.fill()
     s.write_to_png(path)
-# Android: ícones por densidade.
-for name, size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
-    d=os.path.join(out, f'mipmap-{name}'); os.makedirs(d, exist_ok=True)
-    draw(size, os.path.join(d,'ic_launcher.png'))
 
-# Windows: .ico com vários tamanhos e o PNG da janela.
+out = sys.argv[1]
+for name, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
+    d = os.path.join(out, f'mipmap-{name}'); os.makedirs(d, exist_ok=True)
+    draw(size, os.path.join(d, 'ic_launcher.png'))
+
 if len(sys.argv) > 2:
     from PIL import Image
     win = sys.argv[2]

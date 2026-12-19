@@ -147,6 +147,8 @@ pub struct App {
     pub(crate) file_req: Option<Request>,
     /// Navegador de arquivos aberto (Android).
     browser: Option<files::Browser>,
+    /// Tema já aplicado ao egui (muda quando o das configurações muda).
+    applied_theme: String,
 }
 
 impl App {
@@ -203,6 +205,7 @@ impl App {
             toasts: Vec::new(),
             file_req: None,
             browser: None,
+            applied_theme: String::new(),
             meter_in: -90.0,
             meter_out: -90.0,
             cpu: 0.0,
@@ -808,7 +811,9 @@ impl App {
     fn ui_header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.set_min_height(44.0);
-            ui.label(RichText::new("Corrosion").font(display(26.0)).color(INK));
+            let (r, _) = ui.allocate_exact_size(vec2(26.0, 30.0), egui::Sense::hover());
+            widgets::paint_logo(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(30.0, 30.0)), PATINA());
+            ui.label(RichText::new("Corrosion").font(display(26.0)).color(INK()));
             ui.add_space(18.0);
 
             // Abas de instrumento: cada uma com a sua pedaleira.
@@ -817,12 +822,12 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (n, inst) in Instrument::ALL.into_iter().enumerate() {
                     let sel = inst == self.instrument;
-                    let text = RichText::new(tr(inst.label())).font(display(16.0)).color(if sel { INK } else { INK_MUTED });
-                    let b = egui::Button::new(text).fill(if sel { PLATE_HI } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(86.0, 32.0)).corner_radius(6);
+                    let text = RichText::new(tr(inst.label())).font(display(16.0)).color(if sel { INK() } else { INK_MUTED() });
+                    let b = egui::Button::new(text).fill(if sel { PLATE_HI() } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(86.0, 32.0)).corner_radius(6);
                     let r = ui.add(b).on_hover_text(trf("Pedaleira de {} (Ctrl+{})", &[&tr(inst.label()).to_lowercase(), &(n + 1)]));
                     if sel {
                         let y = r.rect.bottom() + 3.0;
-                        ui.painter().line_segment([egui::pos2(r.rect.left() + 12.0, y), egui::pos2(r.rect.right() - 12.0, y)], Stroke::new(2.0_f32, PATINA));
+                        ui.painter().line_segment([egui::pos2(r.rect.left() + 12.0, y), egui::pos2(r.rect.right() - 12.0, y)], Stroke::new(2.0_f32, PATINA()));
                     }
                     if r.clicked() && !sel {
                         switch_to = Some(inst);
@@ -834,7 +839,7 @@ impl App {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, Icon::Gear, tr("Configurações"), None, INK).on_hover_text(tr("Idioma, placa de som, gravação, pastas e atalhos (Ctrl+,)")).clicked() {
+                if widgets::icon_button(ui, Icon::Gear, tr("Configurações"), None, INK()).on_hover_text(tr("Idioma, placa de som, gravação, pastas e atalhos (Ctrl+,)")).clicked() {
                     self.pending_cfg = self.cfg.clone();
                     self.settings_open = true;
                 }
@@ -917,7 +922,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(56.0);
             let running = self.running.is_some();
-            let (txt, fill, fg) = if running { (tr("Desligar"), PLATE_HI, INK) } else { (tr("Ligar"), PATINA, BG) };
+            let (txt, fill, fg) = if running { (tr("Desligar"), PLATE_HI(), INK()) } else { (tr("Ligar"), PATINA(), BG()) };
             if widgets::icon_button(ui, Icon::Power, txt, Some(fill), fg)
                 .on_hover_text(if running { tr("Para o áudio") } else { tr("Abre a placa de som e começa a tocar") })
                 .clicked()
@@ -940,21 +945,21 @@ impl App {
                 widgets::led_meter(ui, self.meter_in, 118.0).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
             });
             let mut ig = self.master.in_gain_db.get();
-            if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA).changed() {
+            if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA()).changed() {
                 self.master.in_gain_db.set(ig);
             }
             ui.separator();
 
             // Ferramentas
-            if chip(ui, self.show_tuner, tr("Afinador"), PATINA).on_hover_text(tr("Mostra o afinador (T)")).clicked() {
+            if chip(ui, self.show_tuner, tr("Afinador"), PATINA()).on_hover_text(tr("Mostra o afinador (T)")).clicked() {
                 self.show_tuner = !self.show_tuner;
             }
             let direct = self.master.bypass_all.load(Ordering::Relaxed);
-            if chip(ui, direct, tr("Som direto"), BRASS).on_hover_text(tr("Desliga todos os pedais de uma vez; ritmo e looper continuam (B)")).clicked() {
+            if chip(ui, direct, tr("Som direto"), BRASS()).on_hover_text(tr("Desliga todos os pedais de uma vez; ritmo e looper continuam (B)")).clicked() {
                 self.master.bypass_all.store(!direct, Ordering::Relaxed);
             }
             let mute = self.master.mute.load(Ordering::Relaxed);
-            if chip(ui, mute, tr("Mudo"), SIGNAL).on_hover_text(tr("Silencia a saída (M)")).clicked() {
+            if chip(ui, mute, tr("Mudo"), SIGNAL()).on_hover_text(tr("Silencia a saída (M)")).clicked() {
                 self.master.mute.store(!mute, Ordering::Relaxed);
             }
             if ui.add_enabled(running, egui::Button::new(tr("Cortar caudas"))).on_hover_text(tr("Silencia delays e reverbs na hora")).clicked() {
@@ -969,7 +974,7 @@ impl App {
                 widgets::led_meter(ui, self.meter_out, 118.0);
             });
             let mut og = self.master.out_gain_db.get();
-            if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 30.0, PATINA).changed() {
+            if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 30.0, PATINA()).changed() {
                 self.master.out_gain_db.set(og);
             }
 
@@ -977,27 +982,27 @@ impl App {
             ui.spacing_mut().item_spacing.x = 18.0;
             if let Some(r) = &self.running {
                 let cb = self.stats.callback_frames.load(Ordering::Relaxed);
-                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), tr("latência"), INK)
+                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), tr("latência"), INK())
                     .on_hover_text(tr("Entrada + saída + margem. O conversor da placa soma 1 a 2 ms."));
-                let cpu_col = if self.cpu > 0.8 { SIGNAL } else if self.cpu > 0.5 { BRASS } else { INK };
+                let cpu_col = if self.cpu > 0.8 { SIGNAL() } else if self.cpu > 0.5 { BRASS() } else { INK() };
                 readout(ui, &format!("{:.0}%", self.cpu * 100.0), tr("processamento"), cpu_col)
                     .on_hover_text(tr("Quanto do tempo de cada bloco de áudio o processamento usa. Acima de 100% o som estala."));
                 let x = self.stats.failures();
-                let col = if x > 0 { BRASS } else { INK_MUTED };
+                let col = if x > 0 { BRASS() } else { INK_MUTED() };
                 if readout(ui, &x.to_string(), tr("falhas"), col).on_hover_text(tr("Cortes no áudio. Clique para ver o diagnóstico.")).clicked() {
                     self.show_diag = true;
                 }
                 if self.limiting > 0.5 {
-                    readout(ui, &format!("−{:.0} dB", self.limiting), tr("limitador"), BRASS).on_hover_text(tr("O limitador de proteção está segurando o volume. Baixe o volume de saída."));
+                    readout(ui, &format!("−{:.0} dB", self.limiting), tr("limitador"), BRASS()).on_hover_text(tr("O limitador de proteção está segurando o volume. Baixe o volume de saída."));
                 }
             } else {
-                ui.label(RichText::new(tr("Áudio desligado")).color(INK_MUTED));
+                ui.label(RichText::new(tr("Áudio desligado")).color(INK_MUTED()));
             }
             if self.is_recording() {
                 let rec = self.recorder().unwrap();
                 let secs = rec.status.frames.load(Ordering::Relaxed) as f32 / rec.sample_rate as f32;
                 let blink = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
-                if readout(ui, &clock(secs), tr("gravando"), if blink { SIGNAL } else { dim(SIGNAL, 0.6) }).on_hover_text(tr("Clique para parar a gravação (R)")).clicked() {
+                if readout(ui, &clock(secs), tr("gravando"), if blink { SIGNAL() } else { dim(SIGNAL(), 0.6) }).on_hover_text(tr("Clique para parar a gravação (R)")).clicked() {
                     self.toggle_recording();
                 }
             }
@@ -1007,18 +1012,18 @@ impl App {
     fn ui_status(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.set_min_height(22.0);
-            ui.label(RichText::new(&self.status).small().color(INK_MUTED));
+            ui.label(RichText::new(&self.status).small().color(INK_MUTED()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(INK_MUTED));
+                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(INK_MUTED()));
                 if let Some(r) = &self.running {
                     let buf = self.stats.callback_frames.load(Ordering::Relaxed);
                     let mut info = format!("{} kHz · {} {} · {}", r.sample_rate as f32 / 1000.0, buf, tr("amostras"), self.cfg.host);
                     if let Some(n) = &r.note {
                         info = format!("{info} · {n}");
                     }
-                    ui.label(RichText::new(info).small().color(INK_MUTED));
+                    ui.label(RichText::new(info).small().color(INK_MUTED()));
                 } else {
-                    ui.label(RichText::new(trf("{} · {}", &[&self.cfg.host, &short(&self.cfg.output, 40)])).small().color(INK_MUTED));
+                    ui.label(RichText::new(trf("{} · {}", &[&self.cfg.host, &short(&self.cfg.output, 40)])).small().color(INK_MUTED()));
                 }
             });
         });
@@ -1026,9 +1031,9 @@ impl App {
 
     fn ui_error_banner(&mut self, ui: &mut egui::Ui) {
         let Some(e) = self.error.clone() else { return };
-        egui::Frame::new().fill(dim(SIGNAL, 0.16)).stroke(Stroke::new(1.0_f32, dim(SIGNAL, 0.6))).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+        egui::Frame::new().fill(dim(SIGNAL(), 0.16)).stroke(Stroke::new(1.0_f32, dim(SIGNAL(), 0.6))).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(e).color(INK));
+                ui.label(RichText::new(e).color(INK()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button(tr("Dispensar")).clicked() {
                         self.error = None;
@@ -1049,8 +1054,8 @@ impl App {
         egui::Area::new(egui::Id::new("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-18.0, -170.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             for (i, t) in self.toasts.iter().enumerate() {
                 egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0_f32, if t.error { SIGNAL } else { PATINA }))
+                    .fill(PANEL())
+                    .stroke(Stroke::new(1.0_f32, if t.error { SIGNAL() } else { PATINA() }))
                     .corner_radius(8)
                     .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
@@ -1071,7 +1076,7 @@ impl App {
                                 None => {}
                             }
                             let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
-                            widgets::paint_icon(ui.painter(), Icon::Close, r.center(), 16.0, if resp.hovered() { INK } else { INK_MUTED });
+                            widgets::paint_icon(ui.painter(), Icon::Close, r.center(), 16.0, if resp.hovered() { INK() } else { INK_MUTED() });
                             if resp.on_hover_text(tr("Fechar")).clicked() {
                                 close = Some(i);
                             }
@@ -1161,6 +1166,10 @@ impl App {
             }
             self.saved_settings = self.settings.clone();
         }
+        if self.applied_theme != self.settings.theme {
+            self.applied_theme = self.settings.theme.clone();
+            crate::theme::set(&ctx, &self.applied_theme);
+        }
         // No Android a tela pode ser menor que a interface (pensada para ~1200 × 720
         // pontos): reduz o zoom até caber. O ajuste de escala do usuário vale por cima.
         let fit = if crate::platform::ANDROID {
@@ -1193,10 +1202,10 @@ impl App {
 
 /// Botão de liga/desliga com moldura: aceso na cor `on_col` quando ligado.
 fn chip(ui: &mut egui::Ui, on: bool, text: &str, on_col: Color32) -> egui::Response {
-    let fg = if on { BG } else { INK };
+    let fg = if on { BG() } else { INK() };
     let b = egui::Button::new(RichText::new(text).color(fg))
-        .fill(if on { on_col } else { PLATE })
-        .stroke(Stroke::new(1.0_f32, if on { on_col } else { PLATE_HI }))
+        .fill(if on { on_col } else { PLATE() })
+        .stroke(Stroke::new(1.0_f32, if on { on_col } else { PLATE_HI() }))
         .min_size(vec2(0.0, 30.0))
         .corner_radius(6);
     ui.add(b)
@@ -1207,7 +1216,7 @@ pub(crate) fn readout(ui: &mut egui::Ui, value: &str, label: &str, col: Color32)
         .vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add(egui::Label::new(RichText::new(value).font(display(19.0)).color(col)).extend());
-            ui.add(egui::Label::new(RichText::new(label).small().color(INK_MUTED)).extend());
+            ui.add(egui::Label::new(RichText::new(label).small().color(INK_MUTED())).extend());
         })
         .response;
     ui.interact(r.rect, r.id.with("click"), egui::Sense::click())
@@ -1245,7 +1254,7 @@ impl eframe::App for App {
         // Android: não desenhar embaixo da barra de tarefas/navegação.
         let ppp = ctx.pixels_per_point();
         let [il, it, ir, ib] = crate::platform::insets_px().map(|v| v / ppp);
-        let blank = egui::Frame::new().fill(BG);
+        let blank = egui::Frame::new().fill(BG());
         if it > 0.5 {
             egui::Panel::top("inset_top").exact_size(it).frame(blank).show_separator_line(false).show_inside(ui, |_| {});
         }
@@ -1259,19 +1268,19 @@ impl eframe::App for App {
             egui::Panel::right("inset_right").exact_size(ir).frame(blank).show_separator_line(false).resizable(false).show_inside(ui, |_| {});
         }
         egui::Panel::top("header")
-            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 18, right: 18, top: 8, bottom: 6 }))
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin { left: 18, right: 18, top: 8, bottom: 6 }))
             .show_inside(ui, |ui| self.ui_header(ui));
         egui::Panel::top("strip")
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 4)).stroke(Stroke::new(1.0_f32, PLATE)))
+            .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 4)).stroke(Stroke::new(1.0_f32, PLATE())))
             .show_inside(ui, |ui| self.ui_strip(ui));
         egui::Panel::bottom("status")
-            .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(18, 3)))
+            .frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin::symmetric(18, 3)))
             .show_inside(ui, |ui| self.ui_status(ui));
         egui::Panel::bottom("deck")
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 10)).stroke(Stroke::new(1.0_f32, PLATE)))
+            .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 10)).stroke(Stroke::new(1.0_f32, PLATE())))
             .show_inside(ui, |ui| self.ui_deck(ui));
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 12)))
+            .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 12)))
             .show_inside(ui, |ui| {
                 self.ui_error_banner(ui);
                 if self.show_tuner {

@@ -12,6 +12,7 @@ pub mod files;
 pub mod gui;
 pub mod i18n;
 pub mod i18n_en;
+mod logo_mesh;
 pub mod midi;
 pub mod params;
 pub mod platform;
