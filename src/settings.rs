@@ -65,6 +65,9 @@ pub struct Settings {
     /// Placa de som. None = a padrão do sistema.
     pub audio: Option<DeviceConfig>,
     pub limiter: bool,
+    /// Remover chiado: tons aprendidos do ruído da guitarra (Hz) e se está ligado.
+    pub hiss_on: bool,
+    pub hiss_tones: Vec<f32>,
     pub folders: Folders,
     pub recording: RecSettings,
     pub recent_presets: Vec<PathBuf>,
@@ -90,6 +93,8 @@ impl Default for Settings {
             tuner_ref: 440.0,
             audio: None,
             limiter: true,
+            hiss_on: false,
+            hiss_tones: Vec::new(),
             folders: Folders::default(),
             recording: RecSettings::default(),
             recent_presets: Vec::new(),

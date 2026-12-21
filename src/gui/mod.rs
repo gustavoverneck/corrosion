@@ -12,6 +12,7 @@ mod board;
 mod deck;
 mod drums_ui;
 pub(crate) mod settings_ui;
+mod hiss_ui;
 mod tuner_ui;
 mod update_ui;
 
@@ -103,6 +104,7 @@ pub struct App {
     pub(crate) limiting: f32,
     pub(crate) tuner: Tuner,
     pub(crate) show_tuner: bool,
+    pub(crate) hiss: hiss_ui::HissState,
     pub(crate) selected: Option<usize>,
     pub(crate) settings_open: bool,
     pub(crate) page: Page,
@@ -212,6 +214,7 @@ impl App {
             limiting: 0.0,
             tuner,
             show_tuner: false,
+            hiss: Default::default(),
             selected: None,
             settings_open: false,
             page: Page::General,
@@ -248,6 +251,7 @@ impl App {
             samples: HashMap::new(),
             settings,
         };
+        app.apply_hiss();
         if let Some(port) = app.settings.midi_port.clone() {
             // Conecta à entrada MIDI da última vez, se ela estiver ligada.
             if app.midi_ports.contains(&port) {
@@ -496,10 +500,15 @@ impl App {
             while let Ok(x) = r.tuner.pop() {
                 buf.push(x);
             }
+            if self.hiss.learning.is_some() {
+                self.feed_hiss(&buf);
+            }
             if self.show_tuner {
                 self.tuner.push(buf);
                 self.tuner.analyze();
             }
+        } else {
+            self.hiss.learning = None;
         }
         if freed {
             self.graveyard.retain_mut(|c| !c.service_teardown());
@@ -511,7 +520,7 @@ impl App {
             crate::platform::log("modo de baixa latência recusado pelo sistema");
             self.notify(tr("O sistema não liberou o modo de baixa latência: o som funciona, com um pouco mais de atraso."), None);
         }
-        self.master.tuner.store(self.show_tuner && self.running.is_some(), Ordering::Relaxed);
+        self.master.tuner.store((self.show_tuner || self.hiss.learning.is_some()) && self.running.is_some(), Ordering::Relaxed);
 
         // Gravações: avisos de arquivo salvo (inclusive as que terminaram após desligar).
         let mut events = Vec::new();
@@ -962,6 +971,13 @@ impl App {
             if chip(ui, mute, tr("Mudo"), SIGNAL()).on_hover_text(tr("Silencia a saída (M)")).clicked() {
                 self.master.mute.store(!mute, Ordering::Relaxed);
             }
+            let hiss_on = self.settings.hiss_on && !self.settings.hiss_tones.is_empty();
+            if chip(ui, self.hiss.show || hiss_on, tr("Chiado"), PATINA())
+                .on_hover_text(if hiss_on { tr("Removendo os apitos do ruído. Clique para ajustar") } else { tr("Remove apitos finos do ruído da guitarra") })
+                .clicked()
+            {
+                self.hiss.show = !self.hiss.show;
+            }
             if ui.add_enabled(running, egui::Button::new(tr("Cortar caudas"))).on_hover_text(tr("Silencia delays e reverbs na hora")).clicked() {
                 self.send(Cmd::ResetAll);
             }
@@ -1286,6 +1302,9 @@ impl eframe::App for App {
                 if self.show_tuner {
                     self.ui_tuner(ui);
                 }
+                if self.hiss.show {
+                    self.ui_hiss(ui);
+                }
                 if self.instrument == Instrument::Bateria {
                     self.ui_drums(ui);
                 } else {
@@ -1299,6 +1318,9 @@ impl eframe::App for App {
         self.ui_update_prompt(&ctx);
         self.handle_files(&ctx);
         crate::platform::soft_keyboard(ctx.egui_wants_keyboard_input());
+        if self.hiss_listening() {
+            ctx.request_repaint();
+        }
         self.ui_toasts(&ctx);
         self.update_title(&ctx);
         ctx.request_repaint_after(Duration::from_millis(33));

@@ -10,6 +10,8 @@ pub enum FilterType {
     Peak,
     LowShelf,
     HighShelf,
+    /// Corte estreito e profundo numa frequência (remove um tom).
+    Notch,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +48,7 @@ impl Biquad {
         let (b0, b1, b2, a0, a1, a2) = match self.ty {
             FilterType::LowPass => ((1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
             FilterType::HighPass => ((1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
+            FilterType::Notch => (1.0, -2.0 * cw, 1.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha),
             FilterType::Peak => (1.0 + alpha * a, -2.0 * cw, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a),
             FilterType::LowShelf => {
                 let s = 2.0 * a.sqrt() * alpha;

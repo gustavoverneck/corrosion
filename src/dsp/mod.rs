@@ -4,6 +4,7 @@
 pub mod bass;
 pub mod biquad;
 pub mod convolver;
+pub mod denoise;
 pub mod effects;
 pub mod pitch;
 pub mod resample;
@@ -76,3 +77,33 @@ pub fn time_coef(ms: f32, sr: f32) -> f32 {
 
 /// Ruído anti-denormal: evita que filtros com cauda muito pequena fiquem lentos.
 pub const DENORMAL: f32 = 1e-20;
+
+/// Liga "flush-to-zero" e "denormals-are-zero" na thread atual.
+///
+/// Números muito pequenos (denormais) aparecem nas caudas de reverb, delay,
+/// filtros e redes neurais (NAM) quando o som vai sumindo, e cada conta com
+/// eles custa dezenas de vezes mais. O processamento atrasa e o áudio estala.
+/// Zerá-los não muda o som (estão a mais de 700 dB abaixo do sinal).
+#[inline]
+pub fn no_denormals() {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        let mut csr: u32 = 0;
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack));
+        // FTZ (bit 15) + DAZ (bit 6)
+        if csr & 0x8040 != 0x8040 {
+            csr |= 0x8040;
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack));
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        let mut fpcr: u64;
+        std::arch::asm!("mrs {}, fpcr", out(reg) fpcr, options(nomem, nostack));
+        // FZ (bit 24)
+        if fpcr & (1 << 24) == 0 {
+            fpcr |= 1 << 24;
+            std::arch::asm!("msr fpcr, {}", in(reg) fpcr, options(nomem, nostack));
+        }
+    }
+}

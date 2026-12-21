@@ -51,6 +51,36 @@ pub struct Master {
     pub rec_dropped: Arc<AtomicU32>,
     /// Aba Bateria: kit por MIDI e microfones.
     pub drums: Arc<crate::drumkit::DrumShared>,
+    /// Remoção de chiado (cortes estreitos aprendidos do ruído da guitarra).
+    pub hiss: HissShared,
+}
+
+/// Parâmetros do removedor de chiado, trocados sem trava com a thread de áudio.
+#[derive(Default)]
+pub struct HissShared {
+    pub on: AtomicBool,
+    freqs: [AtomicF32Default; crate::dsp::denoise::MAX_TONES],
+    count: AtomicU32,
+    version: AtomicU32,
+}
+
+impl HissShared {
+    pub fn set(&self, on: bool, freqs: &[f32]) {
+        let n = freqs.len().min(crate::dsp::denoise::MAX_TONES);
+        for (slot, &f) in self.freqs.iter().zip(freqs.iter()) {
+            slot.set(f);
+        }
+        self.count.store(n as u32, Ordering::Release);
+        self.on.store(on, Ordering::Release);
+        self.version.fetch_add(1, Ordering::AcqRel);
+    }
+    fn read(&self, out: &mut [f32; crate::dsp::denoise::MAX_TONES]) -> usize {
+        let n = (self.count.load(Ordering::Acquire) as usize).min(out.len());
+        for i in 0..n {
+            out[i] = self.freqs[i].get();
+        }
+        n
+    }
 }
 
 impl Master {
@@ -66,6 +96,7 @@ impl Master {
             recording: Arc::new(AtomicBool::new(false)),
             rec_dropped: Arc::new(AtomicU32::new(0)),
             drums: Arc::new(crate::drumkit::DrumShared::default()),
+            hiss: HissShared::default(),
         }
     }
 }
@@ -109,11 +140,14 @@ pub struct Diag {
     pub period_in: AtomicU32,
     pub period_out: AtomicU32,
     pub target: AtomicU32,
+    /// Margem que o modo sincronizado acrescentou sozinho depois de falhas (amostras).
+    pub auto_margin: AtomicU32,
     pub warm: AtomicBool,
 }
 
 impl Diag {
     pub fn reset_minpad(&self) {
+        self.auto_margin.store(0, Ordering::Relaxed);
         self.min_pad.store(u32::MAX, Ordering::Relaxed);
     }
     #[inline]
@@ -180,6 +214,9 @@ struct Engine {
     dry_r: Vec<f32>,
     kit: crate::drumkit::KitPlayer,
     mics: crate::drumkit::MicMixer,
+    notches: crate::dsp::denoise::Notches,
+    hiss_seen: u32,
+    sr: f32,
 }
 
 impl Engine {
@@ -243,7 +280,20 @@ impl Engine {
                 self.mics.process(&inputs[..k], l, r);
                 stereo = true;
             }
-            _ => self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get())),
+            _ => {
+                // Remoção de chiado: antes do ganho e dos efeitos, que o aumentariam.
+                let v = self.master.hiss.version.load(Ordering::Acquire);
+                if v != self.hiss_seen {
+                    self.hiss_seen = v;
+                    let mut f = [0.0; crate::dsp::denoise::MAX_TONES];
+                    let n = self.master.hiss.read(&mut f);
+                    self.notches.set(self.sr, &f[..n]);
+                }
+                if self.master.hiss.on.load(Ordering::Relaxed) {
+                    self.notches.process(l);
+                }
+                self.in_g.apply(l, db_to_gain(self.master.in_gain_db.get()))
+            }
         }
 
         let want: f32 = if self.master.bypass_all.load(Ordering::Relaxed) { 1.0 } else { 0.0 };
@@ -588,6 +638,9 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         dry_r: vec![0.0; MAX_BLOCK],
         kit: crate::drumkit::KitPlayer::new(sr as f32, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(sr as f32, master.drums.clone()),
+        notches: Default::default(),
+        hiss_seen: u32::MAX,
+        sr: sr as f32,
     };
 
     #[cfg(windows)]
@@ -787,6 +840,7 @@ impl OutState {
     }
 
     pub(crate) fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
+        crate::dsp::no_denormals();
         let t0 = Instant::now();
         let stats = self.engine.stats.clone();
         stats.callback_frames.store(frames as u32, Ordering::Relaxed);
@@ -961,6 +1015,9 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         dry_r: vec![0.0; MAX_BLOCK],
         kit: crate::drumkit::KitPlayer::new(48000.0, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(48000.0, master.drums.clone()),
+        notches: Default::default(),
+        hiss_seen: u32::MAX,
+        sr: 48000.0,
     };
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();

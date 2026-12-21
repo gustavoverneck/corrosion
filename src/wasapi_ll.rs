@@ -282,8 +282,12 @@ fn open(cfg_host: &str, dev: &Device, dir: Direction, sr: u32, want: u32, timing
 /// Prioridade de áudio profissional do Windows para a thread atual.
 fn boost_thread() {
     use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+    use windows::Win32::System::Threading::{AvSetMmThreadPriority, AVRT_PRIORITY_HIGH};
     let mut idx = 0u32;
-    let _ = unsafe { AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut idx) };
+    if let Ok(h) = unsafe { AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut idx) } {
+        let _ = unsafe { AvSetMmThreadPriority(h, AVRT_PRIORITY_HIGH) };
+    }
+    crate::dsp::no_denormals();
 }
 
 // ------------------------------------------------------------------ streams
@@ -440,6 +444,14 @@ fn duplex_thread(
     let tolerance = (ci.period as usize / 2).max(32);
     let mut ibuf = vec![0u8; cframes * cba * 2];
     let mut obytes = vec![0u8; (rframes + 2 * cframes + target) * rba];
+    // Bloco processado em ponto flutuante, antes do ajuste de deriva.
+    let mut lf = vec![0.0f32; cframes * 2];
+    let mut rf = vec![0.0f32; cframes * 2];
+    // Margem automática: cresce quando a saída realmente esvazia (estalo).
+    let base_target = target;
+    let max_target = (base_target + 2 * ci.period.max(ro.period) as usize + 128).min(rframes.saturating_sub(1)).max(base_target);
+    let mut target = target;
+    let step_up = (ci.period as usize / 4).max(16);
 
     out.set_safety(0);
     let silence = vec![0u8; target * rba];
@@ -526,37 +538,56 @@ fn duplex_thread(
                 let needed = last_write.elapsed().as_secs_f64() * sr as f64;
                 if needed > (left_after_write + ro.period as usize / 2) as f64 {
                     d.bump(&d.out_dry);
+                    // Faltou áudio de verdade: aumenta um pouco a margem para não repetir.
+                    if d.warm.load(Ordering::Relaxed) && target < max_target {
+                        target = (target + step_up).min(max_target);
+                        d.target.store(target as u32, Ordering::Relaxed);
+                        d.auto_margin.store((target - base_target) as u32, Ordering::Relaxed);
+                    }
                 } else {
                     d.bump(&d.out_low);
                 }
             }
             // Correção de deriva: relógios de placas diferentes andam em ritmos
-            // levemente diferentes. Mantém o nível perto do alvo descartando ou
-            // completando com silêncio (raro: só quando passa da tolerância).
+            // levemente diferentes. Mantém o nível perto do alvo encolhendo ou
+            // esticando o bloco aos poucos (interpolação), nunca cortando ou
+            // inserindo silêncio: um degrau na onda é um estalo; uma variação de
+            // afinação de 1 ms, não se ouve.
+            let n = n.min(lf.len());
+            out.render(n, |i, l, r| {
+                lf[i] = l;
+                rf[i] = r;
+            });
             let after = pad + n;
-            let (drop, insert) = if after > target + tolerance {
-                ((after - target).min(n), 0)
-            } else if after + tolerance < target {
-                (0, target - after)
-            } else {
-                (0, 0)
-            };
-            obytes[..insert * rba].fill(0);
-            {
-                let data = &mut obytes[insert * rba..(insert + n) * rba];
-                out.render(n, |i, l, r| encode_frame(rsample, rch, rbps, &mut data[i * rba..(i + 1) * rba], l, r));
-            }
-            if drop > 0 {
+            let gentle = (n / 48).max(1);
+            let m = if after > target + tolerance {
                 d.bump(&d.resync_drop);
-            }
-            if insert > 0 {
+                n - (after - target).min(gentle).min(n.saturating_sub(2))
+            } else if after + tolerance < target {
                 d.bump(&d.resync_insert);
+                // Fila baixa demais: corrige mais rápido (risco de esvaziar).
+                let urgent = after < ro.period as usize;
+                n + (target - after).min(if urgent { (n / 8).max(1) } else { gentle })
+            } else {
+                n
+            };
+            let m = m.min(obytes.len() / rba);
+            for j in 0..m {
+                // Mesma primeira e última amostra: o bloco continua emendado no vizinho.
+                let (l, r) = if m == n || n < 2 || m < 2 {
+                    (lf[j.min(n - 1)], rf[j.min(n - 1)])
+                } else {
+                    let t = j as f32 * (n - 1) as f32 / (m - 1) as f32;
+                    let i = t as usize;
+                    let fr = t - i as f32;
+                    let i1 = (i + 1).min(n - 1);
+                    (lf[i] + (lf[i1] - lf[i]) * fr, rf[i] + (rf[i1] - rf[i]) * fr)
+                };
+                encode_frame(rsample, rch, rbps, &mut obytes[j * rba..(j + 1) * rba], l, r);
             }
-            let start_f = if insert > 0 { 0 } else { drop };
-            let end_f = insert + n;
             let space = rframes - pad.min(rframes);
-            let count = (end_f - start_f).min(space);
-            if count > 0 && rc.write_to_device(&obytes[start_f * rba..(start_f + count) * rba], None).is_err() {
+            let count = m.min(space);
+            if count > 0 && rc.write_to_device(&obytes[..count * rba], None).is_err() {
                 stats.stream_error.store(true, Ordering::Relaxed);
                 break 'run;
             }

@@ -2,6 +2,15 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.13.0
+
+- **Menos estalos e picotes no áudio**:
+  - No modo WASAPI sincronizado, a correção da diferença de relógio entre entrada e saída não corta mais pedaços do som nem insere silêncio: o bloco é encolhido ou esticado aos poucos, o que não se ouve. Antes cada correção virava um estalo.
+  - Se a saída chegar a ficar sem som (o Windows atrasou a thread de áudio), o Corrosion aumenta sozinho a margem um pouco, para a falha não se repetir. O quanto aumentou aparece no relatório de Diagnóstico.
+  - Proteção contra "denormais": números minúsculos nas caudas de reverb, delay e amps NAM deixavam o processamento lento por instantes e causavam picotes. Agora são zerados (sem mudar o som).
+  - A thread de áudio pede prioridade alta dentro da categoria de áudio profissional do Windows.
+- **Remover chiado** (botão Chiado na barra de cima): com a guitarra ligada e as cordas abafadas, o Corrosion escuta o ruído por 2 segundos, acha os apitos finos e constantes (fonte do PC, placa de vídeo, monitor) e corta só esses tons, com filtros de poucos hertz de largura. As notas passam inteiras. Fica salvo entre as sessões.
+
 ## v0.12.0
 
 - **Temas de cor**: escolha em Configurações › Geral › Tema. São quatro novos, todos pensados para o app inteiro (pedais, medidores, botões e janelas):

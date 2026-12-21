@@ -425,13 +425,16 @@ impl App {
             }
         }
         r += &format!("{}: {} / {}  {}: {}\n", tr("Períodos entrada/saída"), g(&d.period_in), g(&d.period_out), tr("fila alvo"), g(&d.target));
+        if g(&d.auto_margin) > 0 {
+            r += &format!("{}: +{}\n", tr("margem aumentada sozinha para evitar estalos"), g(&d.auto_margin));
+        }
         r += &format!("\n{}\n", tr("Falhas audíveis"));
         r += &format!("  {}: {}\n", tr("faltou som da entrada"), g(&d.in_short));
         r += &format!("  {}: {}\n", tr("saída ficou sem dados"), g(&d.out_dry));
         r += &format!("  {}: {}\n", tr("O sistema perdeu dados de áudio (xrun)"), g(&d.cap_discont));
         r += &format!("\n{}\n", tr("Eventos que não são falhas"));
         r += &format!("  {}: {}\n", tr("fila de saída zerou, mas foi reabastecida a tempo"), g(&d.out_low));
-        r += &format!("  {}: {} / {}\n", tr("correções de relógio (descartes / complementos)"), g(&d.resync_drop), g(&d.resync_insert));
+        r += &format!("  {}: {} / {}\n", tr("ajustes suaves de relógio (encolhidos / esticados)"), g(&d.resync_drop), g(&d.resync_insert));
         r += &format!("  {}: {}\n", tr("blocos processados com atraso"), g(&d.late));
         r += &format!("\n{}\n", tr("Tempos"));
         r += &format!("  {}: {:.2} ms\n", tr("maior tempo de processamento de um bloco"), g(&d.max_proc_us) as f32 / 1000.0);
