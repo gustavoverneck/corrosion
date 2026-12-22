@@ -173,17 +173,16 @@ fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32, timing: 
     let mix_sr = mix.get_samplespersec();
 
     if mix_sr == sr {
-        if let Ok(p) = client.get_shared_mode_engine_period(&mix) {
+        // Só vale a pena se o driver oferece blocos menores que o padrão. Se não
+        // oferece, o modo normal (abaixo) dá a mesma latência com fila mais funda,
+        // que aguenta atrasos do Windows sem perder som.
+        if let Some(p) = client.get_shared_mode_engine_period(&mix).ok().filter(|p| p.min < p.default) {
             let fund = p.fundamental.max(1);
             let want = if want_frames == 0 { p.min } else { want_frames };
             let frames = (want.div_ceil(fund) * fund).clamp(p.min, p.max.max(p.min));
             if client.initialize_shared_audio_stream(&mix, timing, frames).is_ok() {
                 let ms = frames as f32 * 1000.0 / sr as f32;
-                let note = if p.min < p.default {
-                    format!("{label}: blocos de {frames} amostras ({ms:.1} ms)")
-                } else {
-                    format!("{label}: o driver só oferece blocos de {frames} amostras ({ms:.1} ms)")
-                };
+                let note = format!("{label}: blocos de {frames} amostras ({ms:.1} ms)");
                 return Ok(Opened { sample: Sample::from_format(&mix)?, client, format: mix, period: frames, note });
             }
             // A tentativa pode deixar o cliente em estado inválido: pega outro.
@@ -202,13 +201,19 @@ fn open_shared(dev: &Device, dir: Direction, sr: u32, want_frames: u32, timing: 
             &fmt,
             dir,
             match timing {
-                TimingMode::Events => StreamMode::EventsShared { autoconvert, buffer_duration_hns: 0 },
-                TimingMode::Polling => StreamMode::PollingShared { autoconvert, buffer_duration_hns: 0 },
+                // Fila de 40 ms: o Windows avisa a cada bloco (10 ms) e o Corrosion lê
+                // tudo na hora, então a latência não muda; a folga só evita perder
+                // som quando a thread de áudio acorda atrasada.
+                TimingMode::Events => StreamMode::EventsShared { autoconvert, buffer_duration_hns: 400_000 },
+                TimingMode::Polling => StreamMode::PollingShared { autoconvert, buffer_duration_hns: 400_000 },
             },
             None,
         )
         .map_err(|e| explain(e, label))?;
-    let period = client.get_buffer_size().map_err(|e| explain(e, label))? / 2;
+    let period = match client.get_device_period() {
+        Ok((def, _)) if def > 0 => ((def as f64 * fmt.get_samplespersec() as f64 / 1e7).round() as u32).max(1),
+        _ => client.get_buffer_size().map_err(|e| explain(e, label))? / 2,
+    };
     let note = if autoconvert {
         format!("{label}: modo normal (~10 ms), porque o Windows está a {mix_sr} Hz e o resto a {sr} Hz; deixe as duas placas na mesma taxa nas configurações de som")
     } else {
@@ -546,6 +551,15 @@ fn duplex_thread(
                     }
                 } else {
                     d.bump(&d.out_low);
+                    // A fila zerou: mesmo que tenha dado tempo, está no limite. Placas
+                    // que puxam o áudio em blocos grandes (saída HDMI/DisplayPort da
+                    // placa de vídeo, por exemplo) esvaziam a fila de uma vez e
+                    // estalam assim. Aumenta a margem aos poucos até parar de zerar.
+                    if d.warm.load(Ordering::Relaxed) && target < max_target {
+                        target = (target + (step_up / 2).max(16)).min(max_target);
+                        d.target.store(target as u32, Ordering::Relaxed);
+                        d.auto_margin.store((target - base_target) as u32, Ordering::Relaxed);
+                    }
                 }
             }
             // Correção de deriva: relógios de placas diferentes andam em ritmos

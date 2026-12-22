@@ -2,6 +2,12 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.13.1
+
+- **Menos estalos com placas que só trabalham em blocos de 10 ms** (adaptadores USB simples, saída de áudio pela placa de vídeo para monitor ou TV):
+  - A margem automática agora também cresce quando a fila de saída chega a zerar, não só quando falta som de vez. Essas saídas puxam o áudio em blocos grandes e esvaziavam a fila a cada pouco, o que se ouvia como picotes.
+  - Nesses aparelhos a entrada e a saída usam uma fila de 40 ms em vez da mínima. A latência não muda (o Corrosion continua lendo o som assim que ele chega), mas um atraso momentâneo do Windows não faz mais a placa perder pedaços do som.
+
 ## v0.13.0
 
 - **Menos estalos e picotes no áudio**:
