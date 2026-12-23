@@ -151,6 +151,19 @@ O cartão **Gravação**, no painel de baixo, grava o que você está tocando (t
 
 Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão), com o nome do instrumento e a data. A gravação é escrita por uma thread separada, sem pesar no áudio; durante a captura o arquivo é sempre WAV e, ao parar, é convertido para FLAC ou MP3 se for o caso. Se o programa fechar no meio, o WAV fica salvo.
 
+### Transmitir para chamadas e lives
+
+O botão **Transmitir**, no topo, manda o som do Corrosion também para uma segunda saída. Você continua ouvindo pela saída de sempre, com a mesma latência.
+
+O Windows só aceita um dispositivo de áudio novo por meio de um driver assinado, então o Corrosion usa um **cabo virtual** já pronto:
+
+1. Instale o [VB-CABLE](https://vb-audio.com/Cable/) (gratuito, aceita doações) e reinicie o PC.
+2. No Corrosion, clique em **Transmitir**. O **CABLE Input** já aparece escolhido. Ligue **No ar**.
+3. No Discord, Meet, Zoom ou OBS, escolha **CABLE Output** como microfone.
+4. Desligue a supressão de ruído e o cancelamento de eco do app da chamada: eles tratam música como ruído e cortam o som.
+
+Como o app da chamada só aceita um microfone, escolha o seu em **Microfone da fala** para a voz ir junto com o instrumento. Ela vai só para a transmissão. O botão **Mudo** silencia o instrumento, não a fala.
+
 ### Atualizações
 
 Ao abrir, o Corrosion procura uma versão nova (no máximo a cada 6 horas). Se houver, ele mostra as novidades e **pergunta** se você quer atualizar. Se você aceitar, ele baixa o `.exe` da mesma variante (WASAPI ou ASIO), confere tamanho e SHA-256 com o que o GitHub publicou, troca o próprio programa e pergunta se pode reiniciar. Você também pode responder **Agora não** (pergunta de novo na próxima abertura) ou **Pular esta versão**. Nada é baixado nem instalado sem a sua confirmação. Em Configurações > Sobre dá para desligar a procura ou procurar na hora.

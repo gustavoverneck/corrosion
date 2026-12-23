@@ -13,6 +13,7 @@ mod deck;
 mod drums_ui;
 pub(crate) mod settings_ui;
 mod hiss_ui;
+mod send_ui;
 mod tuner_ui;
 mod update_ui;
 
@@ -105,6 +106,7 @@ pub struct App {
     pub(crate) tuner: Tuner,
     pub(crate) show_tuner: bool,
     pub(crate) hiss: hiss_ui::HissState,
+    pub(crate) send_out: send_ui::SendState,
     pub(crate) selected: Option<usize>,
     pub(crate) settings_open: bool,
     pub(crate) page: Page,
@@ -215,6 +217,7 @@ impl App {
             tuner,
             show_tuner: false,
             hiss: Default::default(),
+            send_out: Default::default(),
             selected: None,
             settings_open: false,
             page: Page::General,
@@ -358,6 +361,8 @@ impl App {
     }
 
     pub(crate) fn stop(&mut self) {
+        // A transmissão fecha antes; volta sozinha se o áudio for religado.
+        self.close_send();
         if let Some(mut r) = self.running.take() {
             // A gravação em andamento fecha os arquivos sozinha; a mensagem chega depois.
             if let Some(rec) = r.recorder.take() {
@@ -856,6 +861,16 @@ impl App {
                 self.ui_preset_menu(ui);
                 widgets::caption(ui, "Preset");
                 ui.add_space(8.0);
+                if !crate::platform::ANDROID {
+                    let live = self.send_out.live.is_some();
+                    if chip(ui, live || self.send_out.show, if live { tr("No ar") } else { tr("Transmitir") }, if live { SIGNAL() } else { PATINA() })
+                        .on_hover_text(tr("Mandar o som para chamadas e lives (Discord, Meet, Zoom, OBS)"))
+                        .clicked()
+                    {
+                        self.toggle_send_panel();
+                    }
+                    ui.add_space(8.0);
+                }
                 self.ui_update_chip(ui);
             });
         });
@@ -1305,6 +1320,9 @@ impl eframe::App for App {
                 if self.hiss.show {
                     self.ui_hiss(ui);
                 }
+                if self.send_out.show {
+                    self.ui_send(ui);
+                }
                 if self.instrument == Instrument::Bateria {
                     self.ui_drums(ui);
                 } else {
@@ -1317,6 +1335,7 @@ impl eframe::App for App {
         self.ui_diag_window(&ctx);
         self.ui_update_prompt(&ctx);
         self.handle_files(&ctx);
+        self.sync_send();
         crate::platform::soft_keyboard(ctx.egui_wants_keyboard_input());
         if self.hiss_listening() {
             ctx.request_repaint();

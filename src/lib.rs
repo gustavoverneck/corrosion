@@ -2,6 +2,7 @@
 //! baixo, voz, sax e bateria. A mesma biblioteca roda no desktop (executável
 //! em `main.rs`) e no Android (`android.rs`, empacotada como APK).
 
+pub mod broadcast;
 pub mod chain;
 pub mod drumkit;
 pub mod drums;

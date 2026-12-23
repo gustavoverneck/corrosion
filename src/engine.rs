@@ -53,6 +53,20 @@ pub struct Master {
     pub drums: Arc<crate::drumkit::DrumShared>,
     /// Remoção de chiado (cortes estreitos aprendidos do ruído da guitarra).
     pub hiss: HissShared,
+    /// Segunda saída, para chamadas e lives.
+    pub send: SendShared,
+}
+
+/// Controles da transmissão (ver `broadcast`).
+#[derive(Default)]
+pub struct SendShared {
+    /// Há uma transmissão aberta: o motor copia o som para a fila.
+    pub on: AtomicBool,
+    /// Inclui ritmo e looper (senão, só o instrumento).
+    pub rhythm: AtomicBool,
+    pub gain_db: AtomicF32Default,
+    pub mic_db: AtomicF32Default,
+    pub peak: AtomicF32Default,
 }
 
 /// Parâmetros do removedor de chiado, trocados sem trava com a thread de áudio.
@@ -97,6 +111,7 @@ impl Master {
             rec_dropped: Arc::new(AtomicU32::new(0)),
             drums: Arc::new(crate::drumkit::DrumShared::default()),
             hiss: HissShared::default(),
+            send: SendShared::default(),
         }
     }
 }
@@ -205,6 +220,10 @@ struct Engine {
     /// 0 = com efeitos, 1 = som direto (anda em rampa de ~12 ms).
     bypass_mix: f32,
     bypass_step: f32,
+    /// Fila da transmissão e o instrumento antes do ritmo e do looper.
+    tap: Producer<f32>,
+    tap_solo: [Vec<f32>; 2],
+    tap_g: [Smoothed; 2],
     rec: Producer<f32>,
     /// Cópias para a gravação: sinal cru da placa e instrumento com efeitos.
     rec_raw: Vec<f32>,
@@ -339,6 +358,12 @@ impl Engine {
             self.rec_wet[1][..n].copy_from_slice(r);
         }
         // Looper (grava a guitarra já com efeitos), bateria e metrônomo.
+        let sending = self.master.send.on.load(Ordering::Acquire);
+        let send_all = self.master.send.rhythm.load(Ordering::Relaxed);
+        if sending && !send_all {
+            self.tap_solo[0][..n].copy_from_slice(l);
+            self.tap_solo[1][..n].copy_from_slice(r);
+        }
         self.rhythm.process(l, r);
 
         let out = if self.master.mute.load(Ordering::Relaxed) { 0.0 } else { db_to_gain(self.master.out_gain_db.get()) };
@@ -371,6 +396,22 @@ impl Engine {
             l.fill(0.0);
             r.fill(0.0);
             peak_out = 0.0;
+        }
+        if sending {
+            let (a, b) = if send_all {
+                (&l[..], &r[..])
+            } else {
+                let [a, b] = &mut self.tap_solo;
+                self.tap_g[0].apply(&mut a[..n], out);
+                self.tap_g[1].apply(&mut b[..n], out);
+                (&a[..n], &b[..n])
+            };
+            // Quadros inteiros, para os lados não se trocarem; se a fila encher, descarta.
+            let m = n.min(self.tap.slots() / 2);
+            for i in 0..m {
+                let _ = self.tap.push(a[i]);
+                let _ = self.tap.push(b[i]);
+            }
         }
         if recording {
             let need = n * (crate::recorder::FRAME + self.multi.len());
@@ -523,13 +564,13 @@ fn find_device(host: &cpal::Host, name: &str, input: bool) -> Result<cpal::Devic
 }
 
 /// Configuração escolhida para uma direção (entrada ou saída).
-struct DirConfig {
-    channels: u16,
-    format: SampleFormat,
+pub(crate) struct DirConfig {
+    pub channels: u16,
+    pub format: SampleFormat,
     buffer: SupportedBufferSize,
 }
 
-fn dir_config(dev: &cpal::Device, input: bool, sr: u32) -> Option<DirConfig> {
+pub(crate) fn dir_config(dev: &cpal::Device, input: bool, sr: u32) -> Option<DirConfig> {
     let ranges: Vec<_> = if input { dev.supported_input_configs().ok()?.collect() } else { dev.supported_output_configs().ok()?.collect() };
     let def = if input { dev.default_input_config().ok() } else { dev.default_output_config().ok() };
     let fits = |r: &&cpal::SupportedStreamConfigRange| r.min_sample_rate() <= sr && sr <= r.max_sample_rate();
@@ -566,6 +607,8 @@ pub struct Running {
     pub out_channels: u16,
     /// Por último: ao desligar, as streams param antes e a gravação fecha os arquivos.
     pub recorder: Option<crate::recorder::Recorder>,
+    /// Som final, para a transmissão.
+    pub tap: crate::broadcast::Tap,
 }
 
 impl Running {
@@ -612,6 +655,8 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     master.recording.store(false, Ordering::Release);
     let recorder = crate::recorder::Recorder::spawn(rec_cons, sr, master.recording.clone(), master.rec_dropped.clone(), extra);
 
+    let (tap_prod, tap_cons) = RingBuffer::<f32>::new(crate::broadcast::RING);
+    let tap_cons = Arc::new(std::sync::Mutex::new(tap_cons));
     let mut chain = Vec::with_capacity(128);
     chain.extend(slots);
     let engine = Engine {
@@ -631,6 +676,9 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         dry: vec![0.0; MAX_BLOCK],
         bypass_mix: 0.0,
         bypass_step: 1.0 / (0.012 * sr as f32),
+        tap: tap_prod,
+        tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        tap_g: [Smoothed::new(0.0); 2],
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
@@ -660,6 +708,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
             tuner: tu_cons,
             sample_rate: sr,
             recorder: Some(recorder),
+            tap: tap_cons,
         });
     }
 
@@ -738,6 +787,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         in_channels: ic.channels,
         out_channels: oc.channels,
         recorder: Some(recorder),
+        tap: tap_cons,
     })
 }
 
@@ -764,7 +814,7 @@ fn open_output(
     Ok((build_output_any(dev, fmt, conf, cons, on_err)?, prod))
 }
 
-fn build_input_any(
+pub(crate) fn build_input_any(
     dev: &cpal::Device,
     fmt: SampleFormat,
     conf: &StreamConfig,
@@ -991,6 +1041,7 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
     let (_kp, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(4);
     let (_mp, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(4);
     let stats = Arc::new(Stats::default());
+    let (tap_prod, _tap_cons) = RingBuffer::<f32>::new(2);
     let mut e = Engine {
         slots,
         cmds: cmd_cons,
@@ -1008,6 +1059,9 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         dry: vec![0.0; MAX_BLOCK],
         bypass_mix: 0.0,
         bypass_step: 1.0 / (0.012 * 48000.0),
+        tap: tap_prod,
+        tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        tap_g: [Smoothed::new(0.0); 2],
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],

@@ -2,6 +2,15 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.14.0
+
+- **Transmitir** (botão no topo): manda o som do Corrosion também para uma segunda saída, sem mudar o que você ouve. Com um cabo virtual instalado (como o VB-CABLE, gratuito), o Discord, o Meet, o Zoom ou o OBS recebem o instrumento como se fosse um microfone.
+  - O Corrosion reconhece o cabo virtual e já o deixa escolhido. Se não houver nenhum, mostra onde baixar.
+  - **Microfone da fala**: escolha um microfone para a sua voz ir junto na chamada. Ele vai só para a transmissão; você não se ouve falando.
+  - Volume próprio para a transmissão e para a fala, e a opção de mandar ou não o ritmo e o looper.
+  - A transmissão corre à parte: se ela falhar, o som que você ouve não é afetado. Ela sempre começa desligada ao abrir o app.
+  - Por enquanto, só no computador.
+
 ## v0.13.1
 
 - **Menos estalos com placas que só trabalham em blocos de 10 ms** (adaptadores USB simples, saída de áudio pela placa de vídeo para monitor ou TV):
