@@ -34,7 +34,7 @@ impl App {
     /// Liga o modo certo na thread de áudio e manda sons, mapa e níveis do kit.
     pub(crate) fn sync_drums(&mut self) {
         let shared = self.master.drums.clone();
-        let on = self.instrument == crate::chain::Instrument::Bateria;
+        let on = self.main_inst == crate::chain::Instrument::Bateria;
         let mode = match (on, self.drum.modo) {
             (false, _) => 0,
             (true, DrumMode::Midi) => 1,
@@ -86,7 +86,7 @@ impl App {
     /// Canais que a placa precisa capturar: o do instrumento ou, na bateria
     /// microfonada, um para cada microfone.
     pub(crate) fn wanted_capture(&self, preset_channel: Option<usize>) -> (usize, Vec<usize>) {
-        if self.instrument == crate::chain::Instrument::Bateria && self.drum.modo == DrumMode::Microfonada && !self.drum.microfones.is_empty() {
+        if self.main_inst == crate::chain::Instrument::Bateria && self.drum.modo == DrumMode::Microfonada && !self.drum.microfones.is_empty() {
             let ch: Vec<usize> = self.drum.microfones.iter().take(MAX_MICS).map(|m| m.canal).collect();
             (ch[0], ch[1..].to_vec())
         } else {

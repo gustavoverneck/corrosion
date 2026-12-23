@@ -28,11 +28,22 @@ pub struct Slot {
     pub shared: Arc<SlotShared>,
 }
 
+/// Nos comandos de pedal, o primeiro número é o instrumento: 0 = principal,
+/// senão o `id` de um extra (ver `layers`).
 pub enum Cmd {
-    Insert(usize, Slot),
-    Remove(usize),
-    Move(usize, usize),
+    Insert(u8, usize, Slot),
+    Remove(u8, usize),
+    Move(u8, usize, usize),
     ResetAll,
+    AddLayer(Box<crate::layers::Layer>),
+    RemoveLayer(u8),
+}
+
+/// O que a thread de áudio devolve para ser solto na thread da interface.
+#[allow(dead_code)]
+pub enum Garbage {
+    Slot(Slot),
+    Layer(Box<crate::layers::Layer>),
 }
 
 /// Controles globais (lidos pela thread de áudio).
@@ -42,6 +53,8 @@ pub struct Master {
     pub out_gain_db: AtomicF32,
     pub mute: AtomicBool,
     pub tuner: AtomicBool,
+    /// De quem é o som do afinador: 0 = principal, senão o `id` de um extra.
+    pub tuner_src: std::sync::atomic::AtomicU8,
     pub limiter: AtomicBool,
     /// Som direto: desliga a cadeia inteira (ritmo e looper continuam).
     pub bypass_all: AtomicBool,
@@ -105,6 +118,7 @@ impl Master {
             out_gain_db: AtomicF32::new(out_db),
             mute: AtomicBool::new(false),
             tuner: AtomicBool::new(false),
+            tuner_src: Default::default(),
             limiter: AtomicBool::new(true),
             bypass_all: AtomicBool::new(false),
             recording: Arc::new(AtomicBool::new(false)),
@@ -202,9 +216,13 @@ impl std::ops::Deref for AtomicF32Default {
 }
 
 struct Engine {
-    slots: Vec<Slot>,
+    chain: crate::layers::Chain,
+    /// Instrumentos tocando junto do principal.
+    layers: Vec<Box<crate::layers::Layer>>,
+    /// Quadros que faltam do bloco da placa, contando o pedaço atual.
+    pending: usize,
     cmds: Consumer<Cmd>,
-    garbage: Producer<Slot>,
+    garbage: Producer<Garbage>,
     tuner: Producer<f32>,
     master: Arc<Master>,
     stats: Arc<Stats>,
@@ -215,11 +233,6 @@ struct Engine {
     lim: f32,
     lim_rel: f32,
     rhythm: crate::rhythm::Rhythm,
-    /// Cópia do sinal antes da cadeia, para o crossfade do som direto.
-    dry: Vec<f32>,
-    /// 0 = com efeitos, 1 = som direto (anda em rampa de ~12 ms).
-    bypass_mix: f32,
-    bypass_step: f32,
     /// Fila da transmissão e o instrumento antes do ritmo e do looper.
     tap: Producer<f32>,
     tap_solo: [Vec<f32>; 2],
@@ -230,7 +243,6 @@ struct Engine {
     rec_wet: [Vec<f32>; 2],
     /// Canais extras da entrada (bateria microfonada); o primeiro canal fica em `l`.
     multi: Vec<Vec<f32>>,
-    dry_r: Vec<f32>,
     kit: crate::drumkit::KitPlayer,
     mics: crate::drumkit::MicMixer,
     notches: crate::dsp::denoise::Notches,
@@ -239,29 +251,51 @@ struct Engine {
 }
 
 impl Engine {
+    fn chain_of(&mut self, t: u8) -> Option<&mut Vec<Slot>> {
+        if t == 0 {
+            return Some(&mut self.chain.slots);
+        }
+        self.layers.iter_mut().find(|y| y.id == t && !y.closing).map(|y| &mut y.chain.slots)
+    }
+
     fn apply_cmds(&mut self) {
         // No máximo 16 comandos por callback, para não pesar.
         for _ in 0..16 {
             let Ok(cmd) = self.cmds.pop() else { break };
             match cmd {
-                Cmd::Insert(i, s) => {
-                    let i = i.min(self.slots.len());
+                Cmd::Insert(t, i, s) => match self.chain_of(t) {
                     // A capacidade foi reservada antes: não realoca.
-                    self.slots.insert(i, s);
-                }
-                Cmd::Remove(i) => {
-                    if i < self.slots.len() {
-                        let s = self.slots.remove(i);
-                        let _ = self.garbage.push(s);
+                    Some(c) => c.insert(i.min(c.len()), s),
+                    None => drop(self.garbage.push(Garbage::Slot(s))),
+                },
+                Cmd::Remove(t, i) => {
+                    let s = self.chain_of(t).filter(|c| i < c.len()).map(|c| c.remove(i));
+                    if let Some(s) = s {
+                        let _ = self.garbage.push(Garbage::Slot(s));
                     }
                 }
-                Cmd::Move(from, to) => {
-                    if from < self.slots.len() && to < self.slots.len() {
-                        let s = self.slots.remove(from);
-                        self.slots.insert(to, s);
+                Cmd::Move(t, from, to) => {
+                    if let Some(c) = self.chain_of(t) {
+                        if from < c.len() && to < c.len() {
+                            let s = c.remove(from);
+                            c.insert(to, s);
+                        }
                     }
                 }
-                Cmd::ResetAll => self.slots.iter_mut().for_each(|s| s.proc.reset()),
+                Cmd::ResetAll => {
+                    self.chain.slots.iter_mut().for_each(|s| s.proc.reset());
+                    for y in self.layers.iter_mut() {
+                        y.chain.slots.iter_mut().for_each(|s| s.proc.reset());
+                    }
+                }
+                Cmd::AddLayer(y) => {
+                    if self.layers.len() < self.layers.capacity() {
+                        self.layers.push(y);
+                    } else {
+                        let _ = self.garbage.push(Garbage::Layer(y));
+                    }
+                }
+                Cmd::RemoveLayer(id) => self.layers.iter_mut().filter(|y| y.id == id).for_each(|y| y.closing = true),
             }
         }
     }
@@ -277,7 +311,7 @@ impl Engine {
         for &x in l.iter() {
             peak_in = peak_in.max(x.abs());
         }
-        if self.master.tuner.load(Ordering::Relaxed) {
+        if self.master.tuner.load(Ordering::Relaxed) && self.master.tuner_src.load(Ordering::Relaxed) == 0 {
             for &x in l.iter() {
                 let _ = self.tuner.push(x);
             }
@@ -315,42 +349,22 @@ impl Engine {
             }
         }
 
-        let want: f32 = if self.master.bypass_all.load(Ordering::Relaxed) { 1.0 } else { 0.0 };
-        if want >= 1.0 && self.bypass_mix >= 1.0 {
-            // Som direto: a cadeia nem roda.
-            if !stereo {
-                r.copy_from_slice(l);
-            }
-        } else {
-            let fading = self.bypass_mix > 0.0 || want > 0.0;
-            if fading {
-                self.dry[..n].copy_from_slice(l);
-                if stereo {
-                    self.dry_r[..n].copy_from_slice(r);
-                } else {
-                    self.dry_r[..n].copy_from_slice(l);
-                }
-            }
-            for slot in self.slots.iter_mut() {
-                if !slot.shared.bypassed() {
-                    slot.proc.process(l, r, &mut stereo);
-                }
-            }
-            if !stereo {
-                r.copy_from_slice(l);
-            }
-            if fading {
-                // Crossfade entre o som com efeitos e o direto: troca sem estalo.
-                for i in 0..n {
-                    self.bypass_mix = if want > self.bypass_mix {
-                        (self.bypass_mix + self.bypass_step).min(want)
-                    } else {
-                        (self.bypass_mix - self.bypass_step).max(want)
-                    };
-                    let m = self.bypass_mix;
-                    l[i] = l[i] * (1.0 - m) + self.dry[i] * m;
-                    r[i] = r[i] * (1.0 - m) + self.dry_r[i] * m;
-                }
+        let direct = self.master.bypass_all.load(Ordering::Relaxed);
+        self.chain.process(l, r, stereo, direct);
+
+        // Os outros instrumentos entram aqui: gravação, transmissão e looper pegam a soma.
+        let tuner_src = self.master.tuner_src.load(Ordering::Relaxed);
+        let tuning = self.master.tuner.load(Ordering::Relaxed);
+        let mut i = 0;
+        while i < self.layers.len() {
+            let y = &mut self.layers[i];
+            let t = if tuning && tuner_src == y.id { Some(&mut self.tuner) } else { None };
+            y.mix_into(l, r, self.pending, direct, t);
+            if y.closing {
+                let y = self.layers.swap_remove(i);
+                let _ = self.garbage.push(Garbage::Layer(y));
+            } else {
+                i += 1;
             }
         }
         if recording {
@@ -597,7 +611,7 @@ pub struct Running {
     pub cmds: Producer<Cmd>,
     /// Sons e mapa de notas do kit da aba Bateria.
     pub kit_cmds: Producer<crate::drumkit::KitCmd>,
-    pub garbage: Consumer<Slot>,
+    pub garbage: Consumer<Garbage>,
     pub tuner: Consumer<f32>,
     pub sample_rate: u32,
     pub buffer: Option<u32>,
@@ -642,7 +656,7 @@ pub fn resolve_sample_rate(cfg: &DeviceConfig) -> Result<u32> {
 pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>, stats: Arc<Stats>) -> Result<Running> {
     stats.diag.reset_minpad();
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
-    let (gb_prod, gb_cons) = RingBuffer::<Slot>::new(64);
+    let (gb_prod, gb_cons) = RingBuffer::<Garbage>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
     let extra = cfg.extra_channels.len();
     let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING / crate::recorder::FRAME * (crate::recorder::FRAME + extra));
@@ -657,10 +671,10 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
 
     let (tap_prod, tap_cons) = RingBuffer::<f32>::new(crate::broadcast::RING);
     let tap_cons = Arc::new(std::sync::Mutex::new(tap_cons));
-    let mut chain = Vec::with_capacity(128);
-    chain.extend(slots);
     let engine = Engine {
-        slots: chain,
+        chain: crate::layers::Chain::new(slots, sr as f32),
+        layers: Vec::with_capacity(2 * crate::layers::MAX_LAYERS),
+        pending: 0,
         cmds: cmd_cons,
         garbage: gb_prod,
         tuner: tu_prod,
@@ -673,9 +687,6 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         lim: 1.0,
         lim_rel: crate::dsp::time_coef(80.0, sr as f32),
         rhythm: crate::rhythm::Rhythm::new(sr as f32, master.rhythm.clone()),
-        dry: vec![0.0; MAX_BLOCK],
-        bypass_mix: 0.0,
-        bypass_step: 1.0 / (0.012 * sr as f32),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         tap_g: [Smoothed::new(0.0); 2],
@@ -683,7 +694,6 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         multi: (1..k).map(|_| vec![0.0; MAX_BLOCK]).collect(),
-        dry_r: vec![0.0; MAX_BLOCK],
         kit: crate::drumkit::KitPlayer::new(sr as f32, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(sr as f32, master.drums.clone()),
         notches: Default::default(),
@@ -799,7 +809,7 @@ fn open_input(
     on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
 ) -> Result<(cpal::Stream, Consumer<f32>)> {
     let (prod, cons) = RingBuffer::<f32>::new(INPUT_RING * sels.len());
-    Ok((build_input_any(dev, fmt, conf, sels, prod, on_err)?, cons))
+    Ok((build_input_any(dev, fmt, conf, sels, prod, None, on_err)?, cons))
 }
 
 type Handoff = Producer<Box<OutState>>;
@@ -820,16 +830,17 @@ pub(crate) fn build_input_any(
     conf: &StreamConfig,
     sels: &[usize],
     prod: Producer<f32>,
+    stamp: Option<Arc<crate::layers::Stamp>>,
     on_err: impl FnMut(cpal::Error) + Send + Clone + 'static,
 ) -> Result<cpal::Stream> {
     Ok(match fmt {
-        SampleFormat::F32 => build_input::<f32>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::I16 => build_input::<i16>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::I32 => build_input::<i32>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::U16 => build_input::<u16>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::F64 => build_input::<f64>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::I8 => build_input::<i8>(dev, conf, sels.to_vec(), prod, on_err)?,
-        SampleFormat::U8 => build_input::<u8>(dev, conf, sels.to_vec(), prod, on_err)?,
+        SampleFormat::F32 => build_input::<f32>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::I16 => build_input::<i16>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::I32 => build_input::<i32>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::U16 => build_input::<u16>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::F64 => build_input::<f64>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::I8 => build_input::<i8>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
+        SampleFormat::U8 => build_input::<u8>(dev, conf, sels.to_vec(), prod, stamp, on_err)?,
         other => bail!("formato de entrada não suportado: {other:?}"),
     })
 }
@@ -839,6 +850,7 @@ fn build_input<T>(
     conf: &StreamConfig,
     sels: Vec<usize>,
     mut prod: Producer<f32>,
+    stamp: Option<Arc<crate::layers::Stamp>>,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream>
 where
@@ -861,6 +873,9 @@ where
                 }
                 // SAFETY: todas as `n` posições foram escritas acima.
                 unsafe { chunk.commit_all() };
+            }
+            if let Some(s) = &stamp {
+                s.mark(frames);
             }
         },
         on_err,
@@ -929,6 +944,7 @@ impl OutState {
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(MAX_BLOCK);
+            self.engine.pending = frames - done;
             let got = (self.input.slots() / k).min(n);
             if let Ok(c) = self.input.read_chunk(got * k) {
                 let (a, b) = c.as_slices();
@@ -1032,18 +1048,20 @@ where
     )?)
 }
 
-/// Processa um arquivo .wav pela cadeia, sem placa de som (teste/benchmark).
-pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (Vec<f32>, Vec<f32>, f32) {
+/// Motor sem placa de som.
+fn offline_engine(slots: Vec<Slot>, master: Arc<Master>) -> Engine {
     let (_cp, cmd_cons) = RingBuffer::<Cmd>::new(4);
-    let (gb_prod, _gc) = RingBuffer::<Slot>::new(4);
+    let (gb_prod, _gc) = RingBuffer::<Garbage>::new(4);
     let (tu_prod, _tc) = RingBuffer::<f32>::new(4);
     let (rec_prod, _rc) = RingBuffer::<f32>::new(4);
     let (_kp, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(4);
     let (_mp, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(4);
     let stats = Arc::new(Stats::default());
     let (tap_prod, _tap_cons) = RingBuffer::<f32>::new(2);
-    let mut e = Engine {
-        slots,
+    Engine {
+        chain: crate::layers::Chain::new(slots, 48000.0),
+        layers: Vec::new(),
+        pending: 0,
         cmds: cmd_cons,
         garbage: gb_prod,
         tuner: tu_prod,
@@ -1056,9 +1074,6 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         lim: 1.0,
         lim_rel: 0.999,
         rhythm: crate::rhythm::Rhythm::new(48000.0, master.rhythm.clone()),
-        dry: vec![0.0; MAX_BLOCK],
-        bypass_mix: 0.0,
-        bypass_step: 1.0 / (0.012 * 48000.0),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         tap_g: [Smoothed::new(0.0); 2],
@@ -1066,13 +1081,17 @@ pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         multi: Vec::new(),
-        dry_r: vec![0.0; MAX_BLOCK],
         kit: crate::drumkit::KitPlayer::new(48000.0, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(48000.0, master.drums.clone()),
         notches: Default::default(),
         hiss_seen: u32::MAX,
         sr: 48000.0,
-    };
+    }
+}
+
+/// Processa um arquivo .wav pela cadeia, sem placa de som (teste/benchmark).
+pub fn render_offline(slots: Vec<Slot>, input: &[f32], master: Arc<Master>) -> (Vec<f32>, Vec<f32>, f32) {
+    let mut e = offline_engine(slots, master);
     let (mut ol, mut or) = (Vec::with_capacity(input.len()), Vec::with_capacity(input.len()));
     let t0 = Instant::now();
     for chunk in input.chunks(128) {
@@ -1112,5 +1131,41 @@ mod tests {
         // A troca é em rampa (sem degrau): nos primeiros 12 ms o som vai do efeito ao direto.
         let mid = 300;
         assert!(dry[mid].abs() > input[mid].abs() * 1.01 || input[mid].abs() < 1e-3, "deveria estar no meio da rampa");
+    }
+
+    /// Um extra soma no principal, com ganho e volume próprios, e sai em rampa.
+    #[test]
+    fn extra_instrument_is_mixed_with_its_own_level() {
+        use crate::layers::{Input, Layer, LayerCtl};
+        let master = Arc::new(Master::new(0.0, 0.0));
+        master.limiter.store(false, Ordering::Relaxed);
+        let mut e = offline_engine(Vec::new(), master);
+        let ctl = Arc::new(LayerCtl::default());
+        ctl.level_db.set(-6.0);
+        let (mut feed, input) = Input::fake(48_000);
+        e.layers.reserve(1);
+        e.layers.push(Box::new(Layer::new(3, ctl.clone(), input, 48_000, chain_plus_12db())));
+        let mut last = 0.0;
+        let mut run = |e: &mut Engine, blocks: usize| {
+            for _ in 0..blocks {
+                feed(0.1, 480);
+                e.pending = 480;
+                e.l[..480].fill(0.2);
+                e.process_chunk(480);
+                last = e.l[479];
+            }
+            last
+        };
+        // Espera a medição inicial; o relógio do teste corre mais rápido que o real.
+        let v = run(&mut e, 200);
+        let want = 0.2 + 0.1 * db_to_gain(12.0) * db_to_gain(-6.0);
+        assert!((v - want).abs() < 1e-3, "{v} em vez de {want}");
+        ctl.mute.store(true, Ordering::Relaxed);
+        assert!((run(&mut e, 2) - 0.2).abs() < 1e-4);
+        ctl.mute.store(false, Ordering::Relaxed);
+        run(&mut e, 2);
+        assert!(e.chain_of(3).is_some_and(|c| c.len() == 1) && e.chain_of(0).is_some_and(|c| c.is_empty()));
+        e.layers[0].closing = true;
+        assert!((run(&mut e, 1) - 0.2).abs() < 1e-3 && e.layers.is_empty());
     }
 }

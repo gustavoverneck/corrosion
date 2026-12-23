@@ -46,6 +46,17 @@ pub fn default_vst3_dir() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Um instrumento que toca junto do principal, com a própria entrada.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayerCfg {
+    pub on: bool,
+    pub device: Option<String>,
+    pub channel: usize,
+    pub level_db: f32,
+    pub mute: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -74,6 +85,8 @@ pub struct Settings {
     pub send_gain_db: f32,
     pub send_mic_db: f32,
     pub send_rhythm: bool,
+    /// Tocar junto: um registro por instrumento (chave = `Instrument::slug`).
+    pub layers: BTreeMap<String, LayerCfg>,
     pub folders: Folders,
     pub recording: RecSettings,
     pub recent_presets: Vec<PathBuf>,
@@ -106,6 +119,7 @@ impl Default for Settings {
             send_gain_db: 0.0,
             send_mic_db: 0.0,
             send_rhythm: true,
+            layers: BTreeMap::new(),
             folders: Folders::default(),
             recording: RecSettings::default(),
             recent_presets: Vec::new(),
@@ -159,6 +173,8 @@ impl Settings {
 #[serde(default)]
 pub struct Session {
     pub instrument: Instrument,
+    /// O instrumento principal, quando a aba aberta era a de um extra.
+    pub principal: Option<Instrument>,
     pub boards: BTreeMap<String, (Preset, Option<PathBuf>)>,
 }
 

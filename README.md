@@ -123,6 +123,20 @@ Cada instrumento tem a sua pedaleira, o seu canal de entrada e o seu ganho. Ao t
 
 Todos os efeitos aparecem em todas as abas (em **Outros efeitos**, quando não são os sugeridos).
 
+Para cantar por cima de uma música, abra o menu do preset na aba Voz e escolha **Preset pronto: Karaokê**: compressão firme, eco curto e reverb Hall. Se quiser correção de afinação, ligue o footswitch da **Afinação automática** e escolha o tom da música.
+
+### Tocar junto: vários instrumentos ao mesmo tempo
+
+O botão **Tocar junto**, ao lado das abas, liga outros instrumentos além do principal, cada um no seu dispositivo (ou em outro canal da mesma placa).
+
+1. Abra a aba do instrumento que precisa da menor latência. Ele é o **principal** e usa a entrada de Configurações > Áudio.
+2. Clique em **Tocar junto**, ligue o outro instrumento e escolha o dispositivo e o canal dele.
+3. Ajuste o volume de cada extra no mesmo painel. **Pedais** abre a pedaleira dele.
+
+Um ponto na aba mostra quem está tocando. Clicar numa aba com ponto só muda a pedaleira à vista; clicar numa sem ponto troca o instrumento principal, e os extras continuam. A saída, a gravação ("tudo" e "só o instrumento"), o looper e a transmissão recebem a soma; o "sinal direto" grava só o principal.
+
+Os extras têm um pouco mais de atraso que o principal, porque entram pelo modo compartilhado do sistema. A bateria só toca junto quando é a principal. Com microfone, use fones: com caixas de som ele capta a saída e pode apitar.
+
 ### Bateria
 
 A aba **Bateria** tem dois modos, escolhidos no topo da aba.
@@ -271,6 +285,7 @@ Testes: `cargo test --release`.
 
 - No **Android**, a interface ainda é a mesma do PC, reduzida para caber na tela: funciona bem no tablet e fica pequena no celular. Uma versão pensada para toque vem nas próximas versões.
 
+- Em **Tocar junto**, o mesmo instrumento não pode ser ligado duas vezes (duas guitarras, por exemplo), e a remoção de chiado vale só para o principal.
 - A **janela gráfica dos plugins VST3** ainda não abre: os parâmetros aparecem como controles deslizantes no bloco. Os valores alterados são salvos no preset.
 - O NAM **não é reamostrado**: se a placa estiver em 44,1 kHz e o modelo for de 48 kHz, aparece um aviso. Deixe a placa em 48 kHz.
 - VST2, CLAP e AU não são lidos (VST3 cobre a grande maioria dos plugins no Windows/Linux).

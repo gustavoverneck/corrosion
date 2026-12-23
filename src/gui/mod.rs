@@ -13,6 +13,7 @@ mod deck;
 mod drums_ui;
 pub(crate) mod settings_ui;
 mod hiss_ui;
+mod layers_ui;
 mod send_ui;
 mod tuner_ui;
 mod update_ui;
@@ -116,7 +117,10 @@ pub struct App {
     pub(crate) patterns: Vec<crate::rhythm::Pattern>,
     pub(crate) copy_from: usize,
     pub(crate) show_diag: bool,
+    /// Aba à vista. Pode ser a do principal ou a de um que toca junto.
     pub(crate) instrument: Instrument,
+    pub(crate) main_inst: Instrument,
+    pub(crate) layers: layers_ui::LayersState,
     /// Pedaleiras das outras abas, guardadas enquanto não estão à vista.
     boards: HashMap<Instrument, (Preset, Option<PathBuf>)>,
     pub(crate) transpose: i32,
@@ -158,7 +162,7 @@ pub struct App {
 impl App {
     /// `cli`: preset passado na linha de comando (tem prioridade sobre a sessão).
     pub fn new(cli: Option<(Preset, PathBuf)>) -> Self {
-        let settings = Settings::load();
+        let mut settings = Settings::load();
         i18n::set_lang(settings.language);
         let cfg = settings.audio.clone().unwrap_or_default();
         let master = Arc::new(Master::new(0.0, -6.0));
@@ -168,9 +172,11 @@ impl App {
         // Pedaleiras: sessão anterior, se pedido; senão as iniciais de cada instrumento.
         let mut boards: HashMap<Instrument, (Preset, Option<PathBuf>)> = HashMap::new();
         let mut instrument = Instrument::Guitarra;
+        let mut principal = None;
         if settings.restore_session {
             if let Some(s) = Session::load() {
                 instrument = s.instrument;
+                principal = s.principal;
                 for (_, (p, path)) in s.boards {
                     boards.insert(p.instrumento, (p, path));
                 }
@@ -183,7 +189,13 @@ impl App {
             instrument = p.instrumento;
             boards.insert(p.instrumento, (p, Some(path)));
         }
-        let (preset, path) = boards.remove(&instrument).unwrap_or_else(|| (instrument.default_preset(), None));
+        // A aba aberta é de um que toca junto? Então o principal é outro.
+        let is_extra = settings.layers.get(instrument.slug()).is_some_and(|c| c.on) && instrument != Instrument::Bateria;
+        let main_inst = principal.filter(|p| is_extra && *p != instrument).unwrap_or(instrument);
+        if let Some(c) = settings.layers.get_mut(main_inst.slug()) {
+            c.on = false;
+        }
+        let (preset, path) = boards.remove(&main_inst).unwrap_or_else(|| (main_inst.default_preset(), None));
         let mut tuner = Tuner::new(48000.0);
         tuner.ref_hz = settings.tuner_ref;
 
@@ -226,7 +238,9 @@ impl App {
             patterns: crate::rhythm::builtin_patterns(),
             copy_from: 1,
             show_diag: false,
-            instrument,
+            instrument: main_inst,
+            main_inst,
+            layers: Default::default(),
             boards,
             transpose: 0,
             last_take: Vec::new(),
@@ -264,6 +278,8 @@ impl App {
             }
         }
         app.load_preset_with(preset, path, true);
+        app.park_layers();
+        app.show_board(instrument);
         app.refresh_devices();
         if app.settings.auto_start {
             app.start();
@@ -320,26 +336,8 @@ impl App {
                 return;
             }
         };
-        let mut chain = Vec::new();
         let mut problems = Vec::new();
-        for s in self.slots.iter_mut() {
-            s.sync_spec();
-            match build_slot(&s.spec, sr as f32) {
-                Ok(b) => {
-                    s.shared = b.shared.clone();
-                    s.vst = b.vst;
-                    s.warning = b.warning;
-                    s.loaded = true;
-                    s.error = None;
-                    chain.push(Slot { proc: b.proc, shared: b.shared });
-                }
-                Err(e) => {
-                    s.loaded = false;
-                    s.error = Some(format!("{e:#}"));
-                    problems.push(board::pedal_name(&s.spec.kind));
-                }
-            }
-        }
+        let chain = self.main_chain(sr as f32, &mut problems);
         self.stats = Arc::new(Stats::default());
         match engine::start(&self.cfg, sr, chain, self.master.clone(), self.stats.clone()) {
             Ok(r) => {
@@ -352,6 +350,7 @@ impl App {
                 if !problems.is_empty() {
                     self.fail(trf("Não carregou: {}", &[&problems.join(", ")]));
                 }
+                self.open_layers();
             }
             Err(e) => {
                 self.fail(trf("Não consegui abrir a placa de som: {}", &[&format!("{e:#}")]));
@@ -363,6 +362,7 @@ impl App {
     pub(crate) fn stop(&mut self) {
         // A transmissão fecha antes; volta sozinha se o áudio for religado.
         self.close_send();
+        self.stop_layers();
         if let Some(mut r) = self.running.take() {
             // A gravação em andamento fecha os arquivos sozinha; a mensagem chega depois.
             if let Some(rec) = r.recorder.take() {
@@ -377,7 +377,7 @@ impl App {
 
     /// Libera os plugins VST3 na thread que os criou (esta), depois das streams.
     fn release_plugins(&mut self) {
-        for s in self.slots.iter_mut() {
+        for s in self.slots.iter_mut().chain(self.layers.parked.values_mut().flat_map(|b| b.slots.iter_mut())) {
             s.sync_spec();
             if let Some(mut v) = s.vst.take() {
                 v.control.service_teardown();
@@ -414,7 +414,7 @@ impl App {
     pub(crate) fn insert_slot(&mut self, idx: usize, spec: SlotSpec) {
         let mut ui = UiSlot::idle(spec);
         let idx = idx.min(self.slots.len());
-        if let Some(sr) = self.running.as_ref().map(|r| r.sample_rate) {
+        if let Some(sr) = self.running.as_ref().map(|r| r.sample_rate).filter(|_| self.view_live()) {
             match build_slot(&ui.spec, sr as f32) {
                 Ok(b) => {
                     ui.shared = b.shared.clone();
@@ -422,7 +422,7 @@ impl App {
                     ui.warning = b.warning;
                     ui.loaded = true;
                     let ei = self.engine_index(idx);
-                    self.send(Cmd::Insert(ei, Slot { proc: b.proc, shared: b.shared }));
+                    self.send(Cmd::Insert(self.view_target(), ei, Slot { proc: b.proc, shared: b.shared }));
                 }
                 Err(e) => {
                     self.fail(format!("{e:#}"));
@@ -446,7 +446,7 @@ impl App {
     pub(crate) fn remove_slot(&mut self, i: usize) {
         if self.slots[i].loaded {
             let ei = self.engine_index(i);
-            self.send(Cmd::Remove(ei));
+            self.send(Cmd::Remove(self.view_target(), ei));
         }
         self.selected = match self.selected {
             Some(sel) if sel == i => None,
@@ -475,7 +475,7 @@ impl App {
         if loaded {
             let ei_to = self.engine_index(to);
             if ei_from != ei_to {
-                self.send(Cmd::Move(ei_from, ei_to));
+                self.send(Cmd::Move(self.view_target(), ei_from, ei_to));
             }
         }
         self.selected = Some(to);
@@ -486,7 +486,7 @@ impl App {
     fn poll(&mut self) {
         let stats = self.stats.clone();
         let decay = |cur: f32, new_db: f32| if new_db > cur { new_db } else { (cur - 1.5).max(new_db) };
-        self.meter_in = decay(self.meter_in, gain_to_db(stats.in_peak.get()));
+        self.layers.main_meter = decay(self.layers.main_meter, gain_to_db(stats.in_peak.get()));
         self.meter_out = decay(self.meter_out, gain_to_db(stats.out_peak.get()));
         stats.in_peak.set(0.0);
         stats.out_peak.set(0.0);
@@ -495,6 +495,7 @@ impl App {
         self.limiting = -gain_to_db(stats.limit_gain.get().max(1e-6));
         stats.limit_gain.set(1.0);
 
+        self.poll_layers();
         let mut freed = false;
         if let Some(r) = self.running.as_mut() {
             while let Ok(slot) = r.garbage.pop() {
@@ -558,19 +559,32 @@ impl App {
     // ------------------------------------------------------------ presets
 
     pub(crate) fn current_preset(&mut self) -> Preset {
-        for s in self.slots.iter_mut() {
+        let mut slots = std::mem::take(&mut self.slots);
+        let p = self.snapshot(self.instrument, &mut slots, &self.preset, self.transpose);
+        self.slots = slots;
+        p
+    }
+
+    /// O preset de um instrumento que está tocando, como está agora.
+    pub(crate) fn snapshot(&self, inst: Instrument, slots: &mut [UiSlot], base: &Preset, transpose: i32) -> Preset {
+        for s in slots.iter_mut() {
             s.sync_spec();
         }
+        let main = inst == self.main_inst;
         Preset {
-            nome: self.preset.nome.clone(),
-            instrumento: self.instrument,
-            canal_entrada: Some(self.cfg.input_channel),
-            transposicao: self.transpose,
-            ganho_entrada_db: self.master.in_gain_db.get(),
-            volume_saida_db: self.master.out_gain_db.get(),
-            blocos: self.slots.iter().map(|s| s.spec.clone()).collect(),
+            nome: base.nome.clone(),
+            instrumento: inst,
+            // Um extra tem canal e volume próprios, no painel "Tocar junto".
+            canal_entrada: if main { Some(self.cfg.input_channel) } else { base.canal_entrada },
+            transposicao: transpose,
+            ganho_entrada_db: match self.layers.live.get(&inst) {
+                Some(y) if !main => y.ctl.gain_db.get(),
+                _ => self.master.in_gain_db.get(),
+            },
+            volume_saida_db: if main { self.master.out_gain_db.get() } else { base.volume_saida_db },
+            blocos: slots.iter().map(|s| s.spec.clone()).collect(),
             ritmo: Some(crate::chain::RhythmPreset::capture(&self.master.rhythm)),
-            bateria: if self.instrument == Instrument::Bateria {
+            bateria: if inst == Instrument::Bateria {
                 let mut d = self.drum.clone();
                 self.master.drums.capture_mics(&mut d);
                 Some(d)
@@ -590,17 +604,36 @@ impl App {
         if to == self.instrument {
             return;
         }
-        let current = self.current_preset();
-        let clean = self.clean.take();
-        self.boards.insert(self.instrument, (current, self.preset_path.clone()));
-        let (next, path) = self.boards.remove(&to).unwrap_or_else(|| (to.default_preset(), None));
-        self.instrument = to;
-        self.load_preset_with(next, path, false);
-        let _ = clean;
+        if self.sounding().contains(&to) {
+            // Já está tocando: só muda a pedaleira à vista.
+            self.show_board(to);
+        } else {
+            // Entra no lugar do principal; os que tocam junto continuam.
+            self.show_board(self.main_inst);
+            let current = self.current_preset();
+            self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+            let (next, path) = self.boards.remove(&to).unwrap_or_else(|| (to.default_preset(), None));
+            self.instrument = to;
+            self.main_inst = to;
+            self.load_preset_with(next, path, false);
+        }
         self.save_session();
     }
 
     fn load_preset_with(&mut self, p: Preset, path: Option<PathBuf>, apply_rhythm: bool) {
+        if p.instrumento != self.instrument {
+            // Um preset de outro instrumento abre na aba dele.
+            if self.sounding().contains(&p.instrumento) {
+                self.show_board(p.instrumento);
+            } else {
+                self.show_board(self.main_inst);
+                let current = self.current_preset();
+                self.boards.insert(self.instrument, (current, self.preset_path.clone()));
+                self.instrument = p.instrumento;
+                self.main_inst = p.instrumento;
+            }
+        }
+        let main = self.viewing_main();
         // Com o áudio ligado e os mesmos canais de entrada, troca os pedais sem
         // reiniciar a placa: o som não corta e a gravação continua.
         let new_drum = if p.instrumento == Instrument::Bateria { p.bateria.clone().unwrap_or_default() } else { self.drum.clone() };
@@ -610,37 +643,35 @@ impl App {
         } else {
             (p.canal_entrada.unwrap_or(self.cfg.input_channel), Vec::new())
         };
-        let hot = self.running.is_some() && wanted == (self.cfg.input_channel, self.cfg.extra_channels.clone());
+        // Um extra nunca reinicia a placa: a entrada dele não vem do preset.
+        let hot = if main { self.running.is_some() && wanted == (self.cfg.input_channel, self.cfg.extra_channels.clone()) } else { self.view_live() };
         let was_running = self.running.is_some();
         if hot {
             let loaded = self.slots.iter().filter(|s| s.loaded).count();
+            let t = self.view_target();
             for _ in 0..loaded {
-                self.send(Cmd::Remove(0));
+                self.send(Cmd::Remove(t, 0));
             }
             for mut s in std::mem::take(&mut self.slots) {
                 if let Some(v) = s.vst.take() {
                     self.graveyard.push(v.control);
                 }
             }
-        } else {
+        } else if main {
             self.stop();
         }
-        if p.instrumento != self.instrument {
-            // Um preset de outro instrumento abre na aba dele.
-            let current = self.current_preset();
-            self.boards.insert(self.instrument, (current, self.preset_path.clone()));
-            self.instrument = p.instrumento;
+        if main {
+            self.cfg.input_channel = wanted.0;
+            self.cfg.extra_channels = wanted.1;
+            self.master.out_gain_db.set(p.volume_saida_db);
         }
-        self.cfg.input_channel = wanted.0;
-        self.cfg.extra_channels = wanted.1;
         if p.instrumento == Instrument::Bateria {
             self.drum = new_drum;
             self.master.drums.apply_levels(&self.drum);
             self.learn = None;
         }
         self.transpose = p.transposicao;
-        self.master.in_gain_db.set(p.ganho_entrada_db);
-        self.master.out_gain_db.set(p.volume_saida_db);
+        self.view_gain().set(p.ganho_entrada_db);
         if apply_rhythm {
             if let Some(r) = &p.ritmo {
                 r.apply(&self.master.rhythm);
@@ -666,7 +697,7 @@ impl App {
         self.preset_path = path;
         self.clean = Some(self.current_preset());
         self.dirty = false;
-        if was_running && !hot {
+        if was_running && !hot && main {
             self.start();
         } else {
             self.sync_drums();
@@ -776,9 +807,15 @@ impl App {
         if !self.settings.restore_session {
             return;
         }
-        let mut s = Session { instrument: self.instrument, boards: Default::default() };
+        let mut s = Session { instrument: self.instrument, principal: Some(self.main_inst), boards: Default::default() };
         let current = self.current_preset();
         s.boards.insert(self.instrument.slug().into(), (current, self.preset_path.clone()));
+        let mut parked = std::mem::take(&mut self.layers.parked);
+        for (i, b) in parked.iter_mut() {
+            let p = self.snapshot(*i, &mut b.slots, &b.preset, b.transpose);
+            s.boards.insert(i.slug().into(), (p, b.path.clone()));
+        }
+        self.layers.parked = parked;
         for (i, (p, path)) in &self.boards {
             s.boards.insert(i.slug().into(), (p.clone(), path.clone()));
         }
@@ -802,10 +839,11 @@ impl App {
             self.notify(tr("Aguarde: a gravação anterior ainda está sendo convertida."), None);
             return;
         }
-        let base = format!("{} {}", tr(self.instrument.label()), chrono::Local::now().format("%Y-%m-%d %Hh%M %Ss"));
+        let names: Vec<&str> = self.sounding().iter().map(|i| tr(i.label())).collect();
+        let base = format!("{} {}", names.join(" + "), chrono::Local::now().format("%Y-%m-%d %Hh%M %Ss"));
         let folder = self.settings.folders.recordings.clone();
         // Bateria microfonada: o "sinal direto" vira um arquivo por microfone.
-        let tracks: Vec<String> = if self.instrument == Instrument::Bateria && self.drum.modo == crate::drumkit::DrumMode::Microfonada {
+        let tracks: Vec<String> = if self.main_inst == Instrument::Bateria && self.drum.modo == crate::drumkit::DrumMode::Microfonada {
             self.drum.microfones.iter().map(|m| m.nome.clone()).collect()
         } else {
             Vec::new()
@@ -832,13 +870,27 @@ impl App {
 
             // Abas de instrumento: cada uma com a sua pedaleira.
             let mut switch_to = None;
+            let together = self.has_layers();
+            let sounding = self.sounding();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (n, inst) in Instrument::ALL.into_iter().enumerate() {
                     let sel = inst == self.instrument;
                     let text = RichText::new(tr(inst.label())).font(display(16.0)).color(if sel { INK() } else { INK_MUTED() });
                     let b = egui::Button::new(text).fill(if sel { PLATE_HI() } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(86.0, 32.0)).corner_radius(6);
-                    let r = ui.add(b).on_hover_text(trf("Pedaleira de {} (Ctrl+{})", &[&tr(inst.label()).to_lowercase(), &(n + 1)]));
+                    let mut tip = trf("Pedaleira de {} (Ctrl+{})", &[&tr(inst.label()).to_lowercase(), &(n + 1)]);
+                    if together {
+                        tip.push('\n');
+                        tip.push_str(&if sounding.contains(&inst) {
+                            tr("Tocando junto").to_string()
+                        } else {
+                            trf("Entra no lugar de {}", &[&tr(self.main_inst.label()).to_lowercase()])
+                        });
+                    }
+                    let r = ui.add(b).on_hover_text(tip);
+                    if together && sounding.contains(&inst) {
+                        ui.painter().circle_filled(egui::pos2(r.rect.right() - 7.0, r.rect.top() + 7.0), 3.5, if self.running.is_some() { PATINA() } else { INK_MUTED() });
+                    }
                     if sel {
                         let y = r.rect.bottom() + 3.0;
                         ui.painter().line_segment([egui::pos2(r.rect.left() + 12.0, y), egui::pos2(r.rect.right() - 12.0, y)], Stroke::new(2.0_f32, PATINA()));
@@ -850,6 +902,13 @@ impl App {
             });
             if let Some(to) = switch_to {
                 self.switch_instrument(to);
+            }
+            let wide = ui.available_width() > 640.0;
+            if chip(ui, together || self.layers.show, if wide { tr("Tocar junto") } else { "+" }, PATINA())
+                .on_hover_text(tr("Mais de um instrumento ao mesmo tempo, cada um no seu dispositivo"))
+                .clicked()
+            {
+                self.toggle_layers_panel();
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -881,6 +940,7 @@ impl App {
         let btn = egui::Button::new(RichText::new(name).font(display(17.0))).min_size(vec2(180.0, 32.0)).corner_radius(6);
         let mut action: Option<&str> = None;
         let mut open_recent: Option<PathBuf> = None;
+        let mut ready: Option<Preset> = None;
         let resp = egui::containers::menu::MenuButton::from_button(btn).ui(ui, |ui| {
             ui.set_min_width(260.0);
             widgets::caption(ui, "Nome do preset");
@@ -918,6 +978,12 @@ impl App {
                 action = Some("default");
                 ui.close();
             }
+            for p in Preset::ready_made(self.instrument) {
+                if ui.button(trf("Preset pronto: {}", &[&p.nome])).clicked() {
+                    ready = Some(p);
+                    ui.close();
+                }
+            }
         });
         let tip = match &self.preset_path {
             Some(p) => p.display().to_string(),
@@ -935,6 +1001,9 @@ impl App {
             }
             Some("default") => self.load_preset(Preset { ritmo: None, ..self.instrument.default_preset() }, None),
             _ => {}
+        }
+        if let Some(p) = ready {
+            self.load_preset(p, None);
         }
         if let Some(p) = open_recent {
             self.open_path(p);
@@ -968,9 +1037,13 @@ impl App {
                 widgets::caption(ui, "Entrada");
                 widgets::led_meter(ui, self.meter_in, 118.0).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
             });
-            let mut ig = self.master.in_gain_db.get();
+            let mut ig = self.view_gain().get();
             if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA()).changed() {
-                self.master.in_gain_db.set(ig);
+                self.view_gain().set(ig);
+            }
+            if let Some(c) = self.view_layer_cfg() {
+                const LV_DEF: ParamDef = ParamDef::lin("Nível", -40.0, 12.0, 0.0, "dB");
+                widgets::knob(ui, egui::Id::new("m_lv"), &LV_DEF, &mut c.level_db, 30.0, PATINA()).on_hover_text(tr("Volume em relação ao principal"));
             }
             ui.separator();
 
@@ -987,7 +1060,7 @@ impl App {
                 self.master.mute.store(!mute, Ordering::Relaxed);
             }
             let hiss_on = self.settings.hiss_on && !self.settings.hiss_tones.is_empty();
-            if chip(ui, self.hiss.show || hiss_on, tr("Chiado"), PATINA())
+            if self.viewing_main() && chip(ui, self.hiss.show || hiss_on, tr("Chiado"), PATINA())
                 .on_hover_text(if hiss_on { tr("Removendo os apitos do ruído. Clique para ajustar") } else { tr("Remove apitos finos do ruído da guitarra") })
                 .clicked()
             {
@@ -1317,7 +1390,10 @@ impl eframe::App for App {
                 if self.show_tuner {
                     self.ui_tuner(ui);
                 }
-                if self.hiss.show {
+                if self.layers.show {
+                    self.ui_layers(ui);
+                }
+                if self.hiss.show && self.viewing_main() {
                     self.ui_hiss(ui);
                 }
                 if self.send_out.show {
@@ -1336,6 +1412,7 @@ impl eframe::App for App {
         self.ui_update_prompt(&ctx);
         self.handle_files(&ctx);
         self.sync_send();
+        self.sync_layer_levels();
         crate::platform::soft_keyboard(ctx.egui_wants_keyboard_input());
         if self.hiss_listening() {
             ctx.request_repaint();

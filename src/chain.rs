@@ -305,6 +305,37 @@ impl Preset {
         }
     }
 
+    /// Karaokê: voz firme e à frente da música, com o eco curto e a sala dos
+    /// aparelhos de karaokê. A afinação automática fica pronta, desligada.
+    pub fn karaoke() -> Self {
+        let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
+        Self {
+            nome: crate::i18n::tr("Karaokê").into(),
+            blocos: vec![
+                // Corte alto e menos corpo: menos sopro, menos microfonia com caixas de som.
+                b(BuiltinKind::MicPre, false, &[120.0, -2.0, 3.0, 0.0]),
+                // Suave, para não comer fim de frase; cala o microfone entre as músicas.
+                b(BuiltinKind::Gate, false, &[-48.0, 250.0]),
+                // Escala cromática e correção natural (60 ms, 70%): serve em qualquer tom.
+                b(BuiltinKind::AutoTune, true, &[0.0, 0.0, 60.0, 70.0, 100.0]),
+                b(BuiltinKind::DeEsser, false, &[]),
+                // Segura quem ora sussurra, ora grita no microfone.
+                b(BuiltinKind::Compressor, false, &[-26.0, 4.0, 4.0, 140.0, 10.0, 100.0]),
+                b(BuiltinKind::Delay, false, &[165.0, 28.0, 24.0, 3500.0, 0.0]),
+                b(BuiltinKind::Reverb, false, &[60.0, 45.0, 24.0, 100.0, 1.0, 25.0]),
+            ],
+            ..Self::voice()
+        }
+    }
+
+    /// Presets prontos de cada instrumento, além da pedaleira inicial.
+    pub fn ready_made(i: Instrument) -> Vec<Self> {
+        match i {
+            Instrument::Voz => vec![Self::karaoke()],
+            _ => Vec::new(),
+        }
+    }
+
     /// Aba Bateria: kit por MIDI e, na pedaleira, os efeitos da mixagem.
     pub fn drums() -> Self {
         let b = |e, desligado, valores: &[f32]| SlotSpec { kind: SlotKind::Nativo { efeito: e }, desligado, valores: valores.to_vec() };
@@ -675,6 +706,28 @@ impl Processor for VstSlot {
             *stereo = true;
         } else {
             *stereo = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_made_presets_fill_every_knob_and_build() {
+        for i in Instrument::ALL {
+            for p in Preset::ready_made(i) {
+                assert_eq!(p.instrumento, i);
+                for b in &p.blocos {
+                    let defs = b.kind.defs();
+                    assert!(b.valores.is_empty() || b.valores.len() == defs.len(), "{}: {:?}", p.nome, b.kind);
+                    for (v, d) in b.valores.iter().zip(defs.iter()) {
+                        assert!(*v >= d.min && *v <= d.max, "{} fora da faixa em {}", d.name, p.nome);
+                    }
+                    assert!(build_slot(b, 48000.0).is_ok());
+                }
+            }
         }
     }
 }

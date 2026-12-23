@@ -2,6 +2,17 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.15.0
+
+- **Tocar junto** (botão ao lado das abas): mais de um instrumento ao mesmo tempo, cada um no seu dispositivo. Por exemplo, a guitarra na placa de som e a voz num microfone USB.
+  - Cada instrumento tem a sua entrada, a sua pedaleira, o seu ganho, o seu volume e o seu mudo. A saída, a gravação, o looper e a transmissão recebem a soma.
+  - Um ponto na aba mostra quem está tocando. Trocar entre essas abas só muda a pedaleira à vista: o som não para. O afinador segue a aba aberta.
+  - O instrumento principal continua com a menor latência. Os extras têm um pouco mais de atraso, porque cada aparelho tem o seu relógio, e o Corrosion acerta a diferença sem cortes.
+  - Se um aparelho for desconectado, só ele para.
+  - Guitarra, baixo, voz e sax podem ser extras. A bateria toca junto quando é a principal.
+- **Preset de karaokê** para a voz (menu do preset, na aba Voz): compressão firme, eco curto e reverb de sala grande, com a afinação automática pronta no pedal, desligada.
+- Corrigido: abrir um preset de outro instrumento com o áudio ligado podia guardar vazia a pedaleira da aba anterior.
+
 ## v0.14.0
 
 - **Transmitir** (botão no topo): manda o som do Corrosion também para uma segunda saída, sem mudar o que você ouve. Com um cabo virtual instalado (como o VB-CABLE, gratuito), o Discord, o Meet, o Zoom ou o OBS recebem o instrumento como se fosse um microfone.

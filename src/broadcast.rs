@@ -207,7 +207,7 @@ impl Broadcast {
                 let c = dir_config(&d, true, sr).ok_or_else(|| anyhow!("o microfone não aceita {sr} Hz"))?;
                 let conf = StreamConfig { channels: c.channels, sample_rate: sr, buffer_size: cpal::BufferSize::Default };
                 let (prod, cons) = RingBuffer::<f32>::new(RING / 2);
-                let st = build_input_any(&d, c.format, &conf, &[0], prod, on_error(lost.clone())).context("abrindo o microfone")?;
+                let st = build_input_any(&d, c.format, &conf, &[0], prod, None, on_error(lost.clone())).context("abrindo o microfone")?;
                 (Some(st), Some((cons, sr)))
             }
         };
