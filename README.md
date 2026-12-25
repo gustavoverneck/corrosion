@@ -123,6 +123,28 @@ Cada instrumento tem a sua pedaleira, o seu canal de entrada e o seu ganho. Ao t
 
 Todos os efeitos aparecem em todas as abas (em **Outros efeitos**, quando não são os sugeridos).
 
+#### Estúdio: modos de voz por estilo
+
+O botão **Estúdio**, na aba Voz, monta a pedaleira de uma voz mixada em cada estilo.
+
+1. Com o áudio ligado, clique em **Ajustar microfone** e cante a parte mais forte da música por 6 segundos. Os compressores dependem desse nível.
+2. Escolha o modo. O ganho do microfone e o volume de saída não mudam.
+3. Marque o BPM da música no **Tap** do Ritmo e clique em **Acertar o eco**, se o botão aparecer.
+
+| Modo | Caráter |
+|---|---|
+| Pop | Brilhante, bem nivelada, dobra larga e eco de colcheia |
+| Rock | Médios à frente, saturação de válvula, eco curto e pouca sala |
+| Rap | Seca e cheia, quase sem ambiência |
+| Trap | Afinação automática forte, brilho e eco de um lado para o outro |
+| Sertanejo | Quente e clara, reverb Hall e eco de semínima |
+| MPB e acústico | Um compressor só e leve: a dinâmica da voz fica |
+| Gospel e balada | Hall grande e eco longo, que abrem no fim da frase |
+| R&B e soul | Macia, com ar nos agudos, dobra discreta e plate |
+| Eletrônica | A mais nivelada e larga, eco pontuado e afinação automática |
+
+A cadeia segue a ordem de um estúdio: limpeza, afinação, compressor rápido para os picos, compressor lento para a frase, equalizador, de-esser, saturação, dobra e ambiência em paralelo. Trap e Eletrônica afinam na escala cromática; para um resultado mais certo, escolha o tom da música no pedal **Afinação automática**. São pontos de partida: ajuste nos pedais e salve como seu.
+
 Para cantar por cima de uma música, abra o menu do preset na aba Voz e escolha **Preset pronto: Karaokê**: compressão firme, eco curto e reverb Hall. Se quiser correção de afinação, ligue o footswitch da **Afinação automática** e escolha o tom da música.
 
 ### Tocar junto: vários instrumentos ao mesmo tempo

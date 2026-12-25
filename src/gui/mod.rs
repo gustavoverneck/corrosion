@@ -15,6 +15,7 @@ pub(crate) mod settings_ui;
 mod hiss_ui;
 mod layers_ui;
 mod send_ui;
+mod studio_ui;
 mod tuner_ui;
 mod update_ui;
 
@@ -121,6 +122,7 @@ pub struct App {
     pub(crate) instrument: Instrument,
     pub(crate) main_inst: Instrument,
     pub(crate) layers: layers_ui::LayersState,
+    pub(crate) studio: studio_ui::StudioState,
     /// Pedaleiras das outras abas, guardadas enquanto não estão à vista.
     boards: HashMap<Instrument, (Preset, Option<PathBuf>)>,
     pub(crate) transpose: i32,
@@ -241,6 +243,7 @@ impl App {
             instrument: main_inst,
             main_inst,
             layers: Default::default(),
+            studio: Default::default(),
             boards,
             transpose: 0,
             last_take: Vec::new(),
@@ -496,6 +499,7 @@ impl App {
         stats.limit_gain.set(1.0);
 
         self.poll_layers();
+        self.poll_studio();
         let mut freed = false;
         if let Some(r) = self.running.as_mut() {
             while let Ok(slot) = r.garbage.pop() {
@@ -1059,6 +1063,11 @@ impl App {
             if chip(ui, mute, tr("Mudo"), SIGNAL()).on_hover_text(tr("Silencia a saída (M)")).clicked() {
                 self.master.mute.store(!mute, Ordering::Relaxed);
             }
+            if self.instrument == Instrument::Voz
+                && chip(ui, self.studio.show, tr("Estúdio"), PATINA()).on_hover_text(tr("Modos de voz prontos para cada estilo de música")).clicked()
+            {
+                self.studio.show = !self.studio.show;
+            }
             let hiss_on = self.settings.hiss_on && !self.settings.hiss_tones.is_empty();
             if self.viewing_main() && chip(ui, self.hiss.show || hiss_on, tr("Chiado"), PATINA())
                 .on_hover_text(if hiss_on { tr("Removendo os apitos do ruído. Clique para ajustar") } else { tr("Remove apitos finos do ruído da guitarra") })
@@ -1392,6 +1401,9 @@ impl eframe::App for App {
                 }
                 if self.layers.show {
                     self.ui_layers(ui);
+                }
+                if self.studio.show && self.instrument == Instrument::Voz {
+                    self.ui_studio(ui);
                 }
                 if self.hiss.show && self.viewing_main() {
                     self.ui_hiss(ui);

@@ -9,6 +9,7 @@ pub mod effects;
 pub mod pitch;
 pub mod resample;
 pub mod vocal;
+pub mod studio;
 pub mod voice;
 
 /// Um bloco da cadeia de efeitos.

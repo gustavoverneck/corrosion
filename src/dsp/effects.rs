@@ -29,11 +29,15 @@ pub enum BuiltinKind {
     EnvFilter,
     AutoTune,
     DeEsser,
+    Saturation,
+    Space,
 }
 
 impl BuiltinKind {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [BuiltinKind; 20] = [
+    pub const ALL: [BuiltinKind; 22] = [
+        BuiltinKind::Saturation,
+        BuiltinKind::Space,
         BuiltinKind::AutoTune,
         BuiltinKind::DeEsser,
         BuiltinKind::BassAmp,
@@ -78,6 +82,8 @@ impl BuiltinKind {
             BuiltinKind::EnvFilter => "Envelope filter",
             BuiltinKind::AutoTune => "Afinação automática",
             BuiltinKind::DeEsser => "De-esser",
+            BuiltinKind::Saturation => "Saturação",
+            BuiltinKind::Space => "Ambiência de estúdio",
         }
     }
 
@@ -103,6 +109,8 @@ impl BuiltinKind {
             BuiltinKind::EnvFilter => super::bass::ENV_FILTER,
             BuiltinKind::AutoTune => super::voice::AUTOTUNE,
             BuiltinKind::DeEsser => super::voice::DEESSER,
+            BuiltinKind::Saturation => super::studio::SATURATION,
+            BuiltinKind::Space => super::studio::SPACE,
         }
     }
 
@@ -127,6 +135,8 @@ impl BuiltinKind {
             BuiltinKind::EnvFilter => Box::new(super::bass::EnvFilter::new(sr, shared)),
             BuiltinKind::AutoTune => Box::new(super::voice::AutoTune::new(sr, shared)),
             BuiltinKind::DeEsser => Box::new(super::voice::DeEsser::new(sr, shared)),
+            BuiltinKind::Saturation => Box::new(super::studio::Saturation::new(sr, shared)),
+            BuiltinKind::Space => Box::new(super::studio::Space::new(sr, shared)),
             BuiltinKind::Gain => Box::new(Gain { shared, g: Smoothed::new(1.0), g2: Smoothed::new(1.0) }),
         }
     }

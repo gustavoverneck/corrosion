@@ -26,7 +26,7 @@ fn recommended(i: Instrument) -> &'static [BuiltinKind] {
     match i {
         Instrument::Guitarra => &[Pitch, Gate, Compressor, Drive, Eq, CabSim, Chorus, EnvFilter, Delay, Reverb, Gain],
         Instrument::Baixo => &[Gate, Compressor, Octaver, EnvFilter, BassAmp, Eq, Chorus, Pitch, Gain],
-        Instrument::Voz => &[MicPre, Gate, AutoTune, DeEsser, Compressor, Eq, Doubler, SmartHarmony, Harmony, Radio, Delay, Reverb, Gain],
+        Instrument::Voz => &[MicPre, Gate, AutoTune, DeEsser, Compressor, Eq, Saturation, Doubler, Space, SmartHarmony, Harmony, Radio, Delay, Reverb, Gain],
         Instrument::Sax => &[MicPre, Gate, Compressor, SmartHarmony, Harmony, Doubler, Radio, Eq, Chorus, Delay, Reverb, Gain],
         Instrument::Bateria => &[Compressor, Eq, Reverb, Delay, Drive, Radio, Gain],
     }
@@ -271,6 +271,7 @@ pub(crate) fn category(kind: &SlotKind) -> (Color32, &'static str) {
         SlotKind::Nativo { efeito } => match efeito {
             BuiltinKind::Gate | BuiltinKind::Compressor | BuiltinKind::DeEsser => (STEEL(), "Dinâmica"),
             BuiltinKind::Drive => (BRASS(), "Pedal de ganho"),
+            BuiltinKind::Saturation => (BRASS(), "Cor e calor"),
             BuiltinKind::BassAmp => (BRASS(), "Pré de baixo"),
             BuiltinKind::Eq | BuiltinKind::Gain => (STEEL(), "Tom e volume"),
             BuiltinKind::Pitch => (COPPER(), "Muda a afinação"),
@@ -281,7 +282,7 @@ pub(crate) fn category(kind: &SlotKind) -> (Color32, &'static str) {
             BuiltinKind::CabSim => (COPPER(), "Caixa por filtros"),
             BuiltinKind::Chorus => (PATINA(), "Modulação"),
             BuiltinKind::Octaver | BuiltinKind::EnvFilter => (COPPER(), "Filtro e sintetizador"),
-            BuiltinKind::Delay | BuiltinKind::Reverb => (PATINA(), "Ambiência"),
+            BuiltinKind::Delay | BuiltinKind::Reverb | BuiltinKind::Space => (PATINA(), "Ambiência"),
         },
         SlotKind::Nam { .. } => (BRASS(), "Amplificador NAM"),
         SlotKind::Ir { .. } => (COPPER(), "Caixa por IR"),
@@ -495,6 +496,8 @@ fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: In
             tr("Use Linha (DI) para mandar direto para a mesa ou para gravar."),
         ),
         SlotKind::Nativo { efeito: BuiltinKind::DeEsser } => hint(ui, tr("Abaixa só o chiado do \"s\" e do \"ch\". Ligue \"Ouvir só o chiado\" e gire Frequência até ouvir bem o s."), ""),
+        SlotKind::Nativo { efeito: BuiltinKind::Saturation } => hint(ui, tr("Engrossa a voz com a distorção leve de um gravador de fita ou de um pré valvulado. O volume quase não muda."), ""),
+        SlotKind::Nativo { efeito: BuiltinKind::Space } => hint(ui, tr("Eco e reverb num canal separado, com filtro próprio. \"Recuo ao cantar\" abaixa os dois enquanto há voz e os solta no fim da frase: a letra fica clara mesmo com muita ambiência."), ""),
         SlotKind::Nativo { efeito: BuiltinKind::Compressor } => hint(ui, tr("Iguala o volume: segura as partes fortes e o Ganho traz tudo de volta para cima."), ""),
         SlotKind::Nam { .. } => hint(ui, tr("Modelo de amplificador do Neural Amp Modeler. Ajuste a Entrada como o ganho do amp."), ""),
         SlotKind::Ir { .. } => hint(ui, tr("Resposta ao impulso de uma caixa real: coloque logo depois do amp."), ""),

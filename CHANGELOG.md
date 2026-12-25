@@ -2,6 +2,14 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.16.0
+
+- **Estúdio** (botão na aba Voz): nove modos que montam a pedaleira de uma voz mixada em cada estilo. Pop, Rock, Rap, Trap, Sertanejo, MPB e acústico, Gospel e balada, R&B e soul, e Eletrônica.
+  - **Ajustar microfone**: cante forte por 6 segundos e o ganho de entrada se acerta sozinho, no nível que os modos esperam.
+  - O eco entra no tempo da música, pelo BPM do Ritmo.
+  - Trocar de modo muda o caráter da voz, não o volume. O ganho do microfone e o volume de saída são mantidos, e **Voltar à minha pedaleira** desfaz a escolha.
+- Dois pedais novos, em qualquer aba: **Saturação** (o calor de fita ou de válvula) e **Ambiência de estúdio** (eco e reverb em paralelo, que abaixam enquanto você canta e voltam no fim da frase).
+
 ## v0.15.0
 
 - **Tocar junto** (botão ao lado das abas): mais de um instrumento ao mesmo tempo, cada um no seu dispositivo. Por exemplo, a guitarra na placa de som e a voz num microfone USB.
