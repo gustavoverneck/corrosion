@@ -143,9 +143,15 @@ O botão **Estúdio**, na aba Voz, monta a pedaleira de uma voz mixada em cada e
 | R&B e soul | Macia, com ar nos agudos, dobra discreta e plate |
 | Eletrônica | A mais nivelada e larga, eco pontuado e afinação automática |
 
-A cadeia segue a ordem de um estúdio: limpeza, afinação, compressor rápido para os picos, compressor lento para a frase, equalizador, de-esser, saturação, dobra e ambiência em paralelo. Trap e Eletrônica afinam na escala cromática; para um resultado mais certo, escolha o tom da música no pedal **Afinação automática**. São pontos de partida: ajuste nos pedais e salve como seu.
+A cadeia segue a ordem de um estúdio: limpeza, afinação, compressor rápido para os picos, compressor lento para a frase, equalizador, de-esser, saturação, dobra e ambiência em paralelo. Trap e Eletrônica já vêm com a **Afinação automática** ligada. São pontos de partida: ajuste nos pedais e salve como seu.
 
-Para cantar por cima de uma música, abra o menu do preset na aba Voz e escolha **Preset pronto: Karaokê**: compressão firme, eco curto e reverb Hall. Se quiser correção de afinação, ligue o footswitch da **Afinação automática** e escolha o tom da música.
+#### Tom automático
+
+Com **Tom automático** ligado no pedal **Afinação automática**, o Corrosion descobre o tom pelas notas que você canta e, no **Tocar junto**, também pelo instrumento que acompanha (guitarra, baixo ou sax). Com acordes, bastam uns 5 segundos; só com a voz, umas 10 a 15 notas.
+
+Tom maior e relativo menor aparecem juntos (Sol maior / Mi menor), porque têm as mesmas notas. Enquanto houver dúvida entre tons, as notas de todos os possíveis são aceitas. **Fixar este tom** trava o resultado; **Ouvir de novo** recomeça ao trocar de música. O detector só ouve o que entra no Corrosion: uma música tocando em outro programa não conta.
+
+Para cantar por cima de uma música, abra o menu do preset na aba Voz e escolha **Preset pronto: Karaokê**: compressão firme, eco curto e reverb Hall. Se quiser correção de afinação, ligue o footswitch da **Afinação automática**.
 
 ### Tocar junto: vários instrumentos ao mesmo tempo
 

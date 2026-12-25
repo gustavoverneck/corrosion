@@ -93,7 +93,7 @@ pub fn knob(ui: &mut Ui, id: egui::Id, d: &ParamDef, value: &mut f32, size: f32,
         n = to_norm(d, *value);
     }
     if resp.hovered() {
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        let scroll = take_wheel(ui, id);
         if scroll != 0.0 {
             if d.kind == ParamKind::Steps {
                 // Roda do mouse: um passo por "clique" da roda.
@@ -390,4 +390,36 @@ pub fn paint_logo(p: &egui::Painter, rect: egui::Rect, color: Color32) {
     }
     mesh.indices.extend_from_slice(&INDICES);
     p.add(egui::Shape::mesh(mesh));
+}
+
+/// Quem está usando a roda do mouse, e desde quando.
+fn wheel_owner() -> egui::Id {
+    egui::Id::new("dono_da_roda")
+}
+/// Uma rolagem termina quando a roda para por este tempo.
+const WHEEL_REST: f64 = 0.35;
+
+/// Giro da roda para o controle sob o ponteiro. Se a rolagem começou na página,
+/// passar por cima de um knob não mexe nele.
+fn take_wheel(ui: &egui::Ui, id: egui::Id) -> f32 {
+    let (dy, now) = ui.input(|i| (i.smooth_scroll_delta.y, i.time));
+    if dy == 0.0 {
+        return 0.0;
+    }
+    let owner = ui.data(|m| m.get_temp::<(egui::Id, f64)>(wheel_owner()));
+    if owner.is_some_and(|(o, t)| o != id && now - t < WHEEL_REST) {
+        return 0.0;
+    }
+    ui.data_mut(|m| m.insert_temp(wheel_owner(), (id, now)));
+    // Gasto aqui: a página não rola junto.
+    ui.input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+    dy
+}
+
+/// Chamar depois do conteúdo de uma área que rola: o giro que sobrou é dela.
+pub fn page_wheel(ui: &egui::Ui) {
+    let (dy, now) = ui.input(|i| (i.smooth_scroll_delta.y, i.time));
+    if dy != 0.0 {
+        ui.data_mut(|m| m.insert_temp(wheel_owner(), (egui::Id::new("pagina"), now)));
+    }
 }

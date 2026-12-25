@@ -295,7 +295,7 @@ impl Preset {
             blocos: vec![
                 b(BuiltinKind::MicPre, false, &[90.0, -1.0, 2.5, 0.0]),
                 b(BuiltinKind::Gate, false, &[-54.0, 180.0]),
-                b(BuiltinKind::AutoTune, true, &[]),
+                b(BuiltinKind::AutoTune, true, &[0.0, 0.0, 35.0, 100.0, 100.0, 1.0]),
                 b(BuiltinKind::DeEsser, false, &[]),
                 b(BuiltinKind::Compressor, false, &[-22.0, 3.0, 6.0, 120.0, 6.0, 100.0]),
                 b(BuiltinKind::Doubler, true, &[35.0, 70.0, 16.0, 30.0]),
@@ -316,8 +316,8 @@ impl Preset {
                 b(BuiltinKind::MicPre, false, &[120.0, -2.0, 3.0, 0.0]),
                 // Suave, para não comer fim de frase; cala o microfone entre as músicas.
                 b(BuiltinKind::Gate, false, &[-48.0, 250.0]),
-                // Escala cromática e correção natural (60 ms, 70%): serve em qualquer tom.
-                b(BuiltinKind::AutoTune, true, &[0.0, 0.0, 60.0, 70.0, 100.0]),
+                // Correção natural (60 ms, 70%), com o tom achado sozinho.
+                b(BuiltinKind::AutoTune, true, &[0.0, 0.0, 60.0, 70.0, 100.0, 1.0]),
                 b(BuiltinKind::DeEsser, false, &[]),
                 // Segura quem ora sussurra, ora grita no microfone.
                 b(BuiltinKind::Compressor, false, &[-26.0, 4.0, 4.0, 140.0, 10.0, 100.0]),

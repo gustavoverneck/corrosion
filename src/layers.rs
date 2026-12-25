@@ -319,7 +319,7 @@ impl Layer {
     }
 
     /// Processa um pedaço e soma em `l`/`r`.
-    pub(crate) fn mix_into(&mut self, l: &mut [f32], r: &mut [f32], pending: usize, direct: bool, tuner: Option<&mut Producer<f32>>) {
+    pub(crate) fn mix_into(&mut self, l: &mut [f32], r: &mut [f32], pending: usize, direct: bool, taps: [Option<&mut Producer<f32>>; 2]) {
         let n = l.len();
         let (a, b) = (&mut self.l[..n], &mut self.r[..n]);
         let st = &self.input.stamp;
@@ -332,7 +332,8 @@ impl Layer {
         }
         let peak = a.iter().fold(0.0f32, |p, x| p.max(x.abs()));
         self.ctl.peak.set(self.ctl.peak.get().max(peak));
-        if let Some(t) = tuner {
+        // Afinador e detector de tom ouvem o som limpo.
+        for t in taps.into_iter().flatten() {
             for &x in a.iter() {
                 let _ = t.push(x);
             }

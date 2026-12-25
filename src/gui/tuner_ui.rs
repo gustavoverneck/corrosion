@@ -19,7 +19,7 @@ fn open_strings(i: Instrument) -> &'static [i32] {
 
 impl App {
     pub(crate) fn ui_tuner(&mut self, ui: &mut egui::Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
         let p = ui.painter();
         p.rect_filled(rect, 10.0, PANEL());
         let reading = self.tuner.reading;
@@ -31,8 +31,8 @@ impl App {
             }
             None => ("–".into(), INK_MUTED()),
         };
-        p.text(pos2(rect.left() + 70.0, rect.center().y), Align2::CENTER_CENTER, note, display(52.0), col);
-        let scale = Rect::from_min_max(pos2(rect.left() + 150.0, rect.top() + 22.0), pos2(rect.right() - 300.0, rect.bottom() - 26.0));
+        p.text(pos2(rect.left() + 70.0, rect.center().y), Align2::CENTER_CENTER, note, display(44.0), col);
+        let scale = Rect::from_min_max(pos2(rect.left() + 150.0, rect.top() + 16.0), pos2(rect.right() - 300.0, rect.bottom() - 22.0));
         for c in (-50..=50).step_by(5) {
             let x = scale.left() + scale.width() * (c as f32 + 50.0) / 100.0;
             let h = if c == 0 { scale.height() } else if c % 25 == 0 { scale.height() * 0.6 } else { scale.height() * 0.3 };
@@ -75,13 +75,12 @@ impl App {
                 p.circle_filled(c, 12.0, if lit { dim(col, 0.35) } else { PLATE() });
                 p.text(c, Align2::CENTER_CENTER, NAMES[s.rem_euclid(12) as usize], FontId::proportional(13.0), if lit { INK() } else { INK_MUTED() });
             }
-            p.text(pos2(x0 + 65.0, rect.bottom() - 12.0), Align2::CENTER_CENTER, tr("cordas soltas"), FontId::proportional(11.0), INK_MUTED());
+            p.text(pos2(x0 + 65.0, rect.bottom() - 9.0), Align2::CENTER_CENTER, tr("cordas soltas"), FontId::proportional(11.0), INK_MUTED());
         }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(trf("Lá = {} Hz", &[&format!("{:.0}", self.settings.tuner_ref)])).small().color(INK_MUTED()))
-                .on_hover_text(tr("Mude a referência em Configurações > Geral"));
-            if self.instrument == Instrument::Sax {
-                ui.separator();
+        p.text(pos2(rect.right() - 12.0, rect.top() + 11.0), Align2::RIGHT_CENTER, trf("Lá = {} Hz", &[&format!("{:.0}", self.settings.tuner_ref)]), FontId::proportional(11.0), INK_MUTED());
+        if self.instrument == Instrument::Sax {
+            ui.horizontal(|ui| {
+            {
                 ui.label(RichText::new(tr("Mostrar a nota")).small().color(INK_MUTED()));
                 let opts: [(i32, &str); 3] = [(0, "de concerto (Dó)"), (2, "escrita para sax em Sib (soprano, tenor)"), (9, "escrita para sax em Mib (alto, barítono)")];
                 let cur = opts.iter().find(|o| o.0 == self.transpose).map(|o| o.1).unwrap_or(opts[0].1);
@@ -91,7 +90,8 @@ impl App {
                     }
                 });
             }
-        });
+            });
+        }
         ui.add_space(8.0);
     }
 }

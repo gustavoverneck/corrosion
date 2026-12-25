@@ -7,6 +7,7 @@ use crate::dsp::effects::BuiltinKind;
 use crate::i18n::{tr, trf};
 use crate::studio::{self, MODES};
 use crate::theme::*;
+use crate::widgets;
 use eframe::egui::{self, vec2, Align2, FontId, RichText, Sense, Stroke, StrokeKind};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -124,6 +125,18 @@ impl App {
                             act = Some(Do::Mode(k));
                         }
                     }
+                });
+            }
+
+            // Afinação automática sem precisar procurar o pedal.
+            let tune = self.slots.iter().find(|s| matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::AutoTune }));
+            if let Some(s) = tune.filter(|_| current.is_some()) {
+                ui.horizontal(|ui| {
+                    let mut on = !s.shared.bypassed();
+                    if widgets::toggle(ui, &mut on, tr("Afinação automática"), PATINA()).changed() {
+                        s.shared.bypass.store(!on, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    super::board::key_status(ui, &s.shared, PATINA());
                 });
             }
 

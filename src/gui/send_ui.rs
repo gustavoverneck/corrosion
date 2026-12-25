@@ -34,7 +34,7 @@ impl App {
     }
 
     pub(crate) fn toggle_send_panel(&mut self) {
-        self.send_out.show = !self.send_out.show;
+        self.open_panel(super::Panel::Send);
         if self.send_out.show {
             self.refresh_send_devices();
         }

@@ -6,6 +6,7 @@ use super::pitch::PitchShift;
 use super::vocal::KEYS;
 use super::{time_coef, Processor};
 use crate::engine::MAX_BLOCK;
+use crate::keyfind::KeyShared;
 use crate::params::{ParamDef, SlotShared};
 use std::sync::Arc;
 
@@ -27,16 +28,31 @@ pub const AUTOTUNE: &[ParamDef] = &[
     ParamDef::log("Velocidade", 1.0, 400.0, 35.0, "ms"),
     ParamDef::lin("Força", 0.0, 100.0, 100.0, "%"),
     ParamDef::lin("Mix", 0.0, 100.0, 100.0, "%"),
+    // Desligado por padrão: presets antigos continuam com o tom escolhido neles.
+    ParamDef::toggle("Tom automático", false),
 ];
 
+/// Posição de "Tom automático" em `AUTOTUNE`.
+pub const TUNE_AUTO: usize = 5;
+
 /// Nota mais próxima de `midi` (fracionário) dentro da escala; `key` 0 = Dó.
-pub fn snap_to_scale(midi: f32, key: i32, scale: usize) -> f32 {
-    let notes = SCALE_NOTES[scale.min(SCALE_NOTES.len() - 1)];
+#[cfg(test)]
+fn snap_to_scale(midi: f32, key: i32, scale: usize) -> f32 {
+    snap_to_notes(midi, scale_mask(key, scale))
+}
+
+/// Notas de uma escala, um bit por nota (bit 0 = Dó).
+fn scale_mask(key: i32, scale: usize) -> u32 {
+    SCALE_NOTES[scale.min(SCALE_NOTES.len() - 1)].iter().fold(0, |m, n| m | 1 << (n + key).rem_euclid(12))
+}
+
+/// Nota mais próxima de `midi` entre as aceitas.
+fn snap_to_notes(midi: f32, mask: u32) -> f32 {
     let base = midi.floor() as i32;
     let mut best = base as f32;
     let mut dist = f32::MAX;
     for cand in (base - 6)..=(base + 6) {
-        if notes.contains(&(cand - key).rem_euclid(12)) {
+        if mask >> cand.rem_euclid(12) & 1 == 1 {
             let d = (cand as f32 - midi).abs();
             if d < dist {
                 dist = d;
@@ -71,6 +87,9 @@ pub struct AutoTune {
     /// Correção pedida pela última análise.
     want: f32,
     silent_hops: u32,
+    /// Altura na análise anterior: só notas firmes contam para achar o tom.
+    prev: f32,
+    keys: &'static KeyShared,
     dry: Vec<f32>,
     scratch: Vec<f32>,
 }
@@ -97,6 +116,8 @@ impl AutoTune {
             corr: 0.0,
             want: 0.0,
             silent_hops: 0,
+            prev: 0.0,
+            keys: &crate::keyfind::KEY,
             dry: vec![0.0; MAX_BLOCK],
             scratch: vec![0.0; MAX_BLOCK],
         }
@@ -133,12 +154,19 @@ impl AutoTune {
         };
         self.silent_hops = 0;
         let midi = 69.0 + 12.0 * (hz / 440.0).log2();
-        let key = self.shared.p(0).round() as i32;
-        let scale = self.shared.p(1).round() as usize;
-        let snapped = snap_to_scale(midi, key, scale);
+        let mask = if self.shared.p(TUNE_AUTO) > 0.5 {
+            if (midi - self.prev).abs() < 0.35 {
+                self.keys.sang(midi, HOP_SECONDS);
+            }
+            self.keys.mask()
+        } else {
+            scale_mask(self.shared.p(0).round() as i32, self.shared.p(1).round() as usize)
+        };
+        self.prev = midi;
+        let snapped = snap_to_notes(midi, mask);
         // Histerese: só troca de nota alvo quando a voz passa claramente da metade.
         let t = match self.target {
-            Some(cur) if (midi - cur).abs() < 0.62 && (snapped - cur).abs() <= 2.0 => cur,
+            Some(cur) if mask >> (cur as i32).rem_euclid(12) & 1 == 1 && (midi - cur).abs() < 0.62 && (snapped - cur).abs() <= 2.0 => cur,
             _ => snapped,
         };
         self.target = Some(t);
@@ -331,6 +359,34 @@ mod tests {
         let hz = measure_hz(&x[24000..], sr);
         let cents = 1200.0 * (hz / 440.0).log2();
         assert!(cents.abs() < 6.0, "saiu {hz:.2} Hz ({cents:+.1} cents)");
+    }
+
+    /// Cantando em Lá maior, meio desafinado: o tom é achado e o Dó# baixo vai
+    /// para Dó#, não para o Dó que está quase tão perto.
+    #[test]
+    fn tom_automatico_aprende_cantando() {
+        let sr = 48000.0;
+        let shared = Arc::new(SlotShared::new(AUTOTUNE, &[0.0, 0.0, 10.0, 100.0, 100.0, 1.0], false));
+        let mut at = AutoTune::new(sr, shared.clone());
+        let keys: &'static KeyShared = Box::leak(Box::new(KeyShared::new()));
+        at.keys = keys;
+        let mut est = crate::keyfind::Listener::new(keys);
+        let mut sing = |midi: f32, secs: f32| {
+            let f = 440.0 * 2f32.powf((midi - 69.0) / 12.0);
+            let mut x: Vec<f32> = (0..(sr * secs) as usize).map(|i| 0.3 * (2.0 * PI * f * i as f32 / sr).sin()).collect();
+            let mut r = vec![0.0; 128];
+            for c in x.chunks_mut(128) {
+                let mut st = false;
+                at.process(c, &mut r[..c.len()], &mut st);
+            }
+            est.tick(0.2);
+        };
+        for n in [57, 59, 61, 62, 64, 66, 68, 69, 64, 61, 62, 59, 57, 57] {
+            sing(n as f32 + 0.1, 0.6);
+        }
+        sing(60.45, 0.4);
+        assert_eq!(keys.key().map(|k| (k.tonic, k.minor)), Some((9, false)));
+        assert_eq!(shared.meters[1].get(), 61.0);
     }
 
     #[test]

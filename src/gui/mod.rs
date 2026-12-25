@@ -46,6 +46,15 @@ pub(crate) struct UiSlot {
     pub error: Option<String>,
 }
 
+/// Painéis de ajuste da área central. Só um fica aberto por vez.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Panel {
+    Layers,
+    Studio,
+    Hiss,
+    Send,
+}
+
 impl UiSlot {
     fn idle(spec: SlotSpec) -> Self {
         let shared = Arc::new(SlotShared::new(spec.kind.defs(), &spec.valores, spec.desligado));
@@ -123,6 +132,9 @@ pub struct App {
     pub(crate) main_inst: Instrument,
     pub(crate) layers: layers_ui::LayersState,
     pub(crate) studio: studio_ui::StudioState,
+    /// Levar a rolagem até os controles do pedal escolhido / até o topo.
+    pub(crate) reveal_inspector: bool,
+    pub(crate) scroll_top: bool,
     /// Pedaleiras das outras abas, guardadas enquanto não estão à vista.
     boards: HashMap<Instrument, (Preset, Option<PathBuf>)>,
     pub(crate) transpose: i32,
@@ -244,6 +256,8 @@ impl App {
             main_inst,
             layers: Default::default(),
             studio: Default::default(),
+            reveal_inspector: false,
+            scroll_top: false,
             boards,
             transpose: 0,
             last_take: Vec::new(),
@@ -301,6 +315,42 @@ impl App {
             Ok(d) => self.devices = Some(d),
             Err(e) => self.fail(trf("Não consegui listar os dispositivos: {}", &[&format!("{e:#}")])),
         }
+    }
+
+    /// Abre um painel de ajuste e fecha os outros: são tarefas de um momento, e
+    /// empilhados empurrariam a pedaleira para longe. Clicar de novo fecha.
+    pub(crate) fn open_panel(&mut self, which: Panel) {
+        let flags = [
+            (Panel::Layers, &mut self.layers.show),
+            (Panel::Studio, &mut self.studio.show),
+            (Panel::Hiss, &mut self.hiss.show),
+            (Panel::Send, &mut self.send_out.show),
+        ];
+        for (p, on) in flags {
+            *on = p == which && !*on;
+            self.scroll_top |= *on;
+        }
+    }
+
+    /// Diz ao detector de tom quem ouvir (a cada quadro).
+    fn sync_key(&mut self) {
+        use crate::chain::SlotKind;
+        use crate::dsp::effects::BuiltinKind;
+        let on = self.running.is_some() && self.sounding().contains(&Instrument::Voz) && {
+            self.board_of(Instrument::Voz).is_some_and(|s| {
+                s.iter().any(|s| matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::AutoTune }) && !s.shared.bypassed() && s.shared.p(crate::dsp::voice::TUNE_AUTO) > 0.5)
+            })
+        };
+        // Quem faz acordes ajuda mais; a bateria não tem tom.
+        let who = [Instrument::Guitarra, Instrument::Baixo, Instrument::Sax].into_iter().find(|i| self.sounding().contains(i));
+        let shift = who.and_then(|i| self.board_of(i)).map_or(0.0, |s| {
+            let pitch = s.iter().filter(|s| matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::Pitch }) && !s.shared.bypassed());
+            pitch.filter(|s| s.shared.p(2) > 50.0).map(|s| s.shared.p(0).round()).sum::<f32>()
+        });
+        let src = who.map_or(crate::keyfind::NO_SOURCE, |i| if i == self.main_inst { 0 } else { layers_ui::id_of(i) as i32 });
+        crate::keyfind::KEY.src.store(src, Ordering::Relaxed);
+        crate::keyfind::KEY.shift.store(shift as i32, Ordering::Relaxed);
+        crate::keyfind::KEY.active.store(on, Ordering::Relaxed);
     }
 
     // ------------------------------------------------------------ mensagens
@@ -500,6 +550,7 @@ impl App {
 
         self.poll_layers();
         self.poll_studio();
+        self.sync_key();
         let mut freed = false;
         if let Some(r) = self.running.as_mut() {
             while let Ok(slot) = r.garbage.pop() {
@@ -1016,6 +1067,8 @@ impl App {
 
     /// Faixa de controle, na ordem do sinal.
     fn ui_strip(&mut self, ui: &mut egui::Ui) {
+        let narrow = ui.available_width() < 1300.0;
+        let meter_w = if narrow { 62.0 } else { 118.0 };
         ui.horizontal(|ui| {
             ui.set_min_height(56.0);
             let running = self.running.is_some();
@@ -1039,7 +1092,7 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 widgets::caption(ui, "Entrada");
-                widgets::led_meter(ui, self.meter_in, 118.0).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
+                widgets::led_meter(ui, self.meter_in, meter_w).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
             });
             let mut ig = self.view_gain().get();
             if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA()).changed() {
@@ -1066,14 +1119,14 @@ impl App {
             if self.instrument == Instrument::Voz
                 && chip(ui, self.studio.show, tr("Estúdio"), PATINA()).on_hover_text(tr("Modos de voz prontos para cada estilo de música")).clicked()
             {
-                self.studio.show = !self.studio.show;
+                self.open_panel(Panel::Studio);
             }
             let hiss_on = self.settings.hiss_on && !self.settings.hiss_tones.is_empty();
             if self.viewing_main() && chip(ui, self.hiss.show || hiss_on, tr("Chiado"), PATINA())
                 .on_hover_text(if hiss_on { tr("Removendo os apitos do ruído. Clique para ajustar") } else { tr("Remove apitos finos do ruído da guitarra") })
                 .clicked()
             {
-                self.hiss.show = !self.hiss.show;
+                self.open_panel(Panel::Hiss);
             }
             if ui.add_enabled(running, egui::Button::new(tr("Cortar caudas"))).on_hover_text(tr("Silencia delays e reverbs na hora")).clicked() {
                 self.send(Cmd::ResetAll);
@@ -1084,7 +1137,7 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 widgets::caption(ui, "Saída");
-                widgets::led_meter(ui, self.meter_out, 118.0);
+                widgets::led_meter(ui, self.meter_out, meter_w);
             });
             let mut og = self.master.out_gain_db.get();
             if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 30.0, PATINA()).changed() {
@@ -1092,13 +1145,13 @@ impl App {
             }
 
             ui.separator();
-            ui.spacing_mut().item_spacing.x = 18.0;
+            ui.spacing_mut().item_spacing.x = if narrow { 11.0 } else { 18.0 };
             if let Some(r) = &self.running {
                 let cb = self.stats.callback_frames.load(Ordering::Relaxed);
                 readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), tr("latência"), INK())
                     .on_hover_text(tr("Entrada + saída + margem. O conversor da placa soma 1 a 2 ms."));
                 let cpu_col = if self.cpu > 0.8 { SIGNAL() } else if self.cpu > 0.5 { BRASS() } else { INK() };
-                readout(ui, &format!("{:.0}%", self.cpu * 100.0), tr("processamento"), cpu_col)
+                readout(ui, &format!("{:.0}%", self.cpu * 100.0), if narrow { "CPU" } else { tr("processamento") }, cpu_col)
                     .on_hover_text(tr("Quanto do tempo de cada bloco de áudio o processamento usa. Acima de 100% o som estala."));
                 let x = self.stats.failures();
                 let col = if x > 0 { BRASS() } else { INK_MUTED() };
@@ -1111,7 +1164,8 @@ impl App {
             } else {
                 ui.label(RichText::new(tr("Áudio desligado")).color(INK_MUTED()));
             }
-            if self.is_recording() {
+            // Na janela estreita o tempo de gravação já aparece no painel de baixo.
+            if self.is_recording() && !narrow {
                 let rec = self.recorder().unwrap();
                 let secs = rec.status.frames.load(Ordering::Relaxed) as f32 / rec.sample_rate as f32;
                 let blink = (ui.input(|i| i.time) * 2.0) as i64 % 2 == 0;
@@ -1125,6 +1179,15 @@ impl App {
     fn ui_status(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.set_min_height(22.0);
+            let min = self.settings.deck_min;
+            if ui
+                .small_button(if min { tr("Abrir painel") } else { tr("Recolher painel") })
+                .on_hover_text(tr("Ritmo, looper e gravação numa linha só: sobra mais espaço para a pedaleira"))
+                .clicked()
+            {
+                self.settings.deck_min = !min;
+                let _ = self.settings.save();
+            }
             ui.label(RichText::new(&self.status).small().color(INK_MUTED()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(INK_MUTED()));
@@ -1399,6 +1462,13 @@ impl eframe::App for App {
                 if self.show_tuner {
                     self.ui_tuner(ui);
                 }
+                // Daqui para baixo a página rola: a pedaleira nunca fica sem acesso.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                let mut area = egui::ScrollArea::vertical().id_salt("pagina").auto_shrink([false, false]);
+                if std::mem::take(&mut self.scroll_top) {
+                    area = area.vertical_scroll_offset(0.0);
+                }
+                area.show(ui, |ui| {
                 if self.layers.show {
                     self.ui_layers(ui);
                 }
@@ -1417,6 +1487,8 @@ impl eframe::App for App {
                     self.ui_board(ui);
                     self.ui_inspector(ui);
                 }
+                widgets::page_wheel(ui);
+                });
             });
         self.ui_settings(&ctx);
         self.ui_editor(&ctx);

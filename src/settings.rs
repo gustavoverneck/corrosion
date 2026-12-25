@@ -85,6 +85,8 @@ pub struct Settings {
     pub send_gain_db: f32,
     pub send_mic_db: f32,
     pub send_rhythm: bool,
+    /// Painel de baixo recolhido a uma linha.
+    pub deck_min: bool,
     /// Tocar junto: um registro por instrumento (chave = `Instrument::slug`).
     pub layers: BTreeMap<String, LayerCfg>,
     pub folders: Folders,
@@ -119,6 +121,7 @@ impl Default for Settings {
             send_gain_db: 0.0,
             send_mic_db: 0.0,
             send_rhythm: true,
+            deck_min: false,
             layers: BTreeMap::new(),
             folders: Folders::default(),
             recording: RecSettings::default(),

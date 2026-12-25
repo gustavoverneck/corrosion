@@ -2,6 +2,20 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.17.0
+
+- **Tom automático** na Afinação automática: o Corrosion descobre o tom da música pelas notas que você canta e, no Tocar junto, também pelos acordes da guitarra, do baixo ou do sax.
+  - Enquanto dois tons ainda servirem, as notas dos dois são aceitas: na dúvida, a voz não é puxada para uma nota errada. Notas de fora da escala que o acompanhamento toca também valem.
+  - Acompanha mudanças de tom. **Fixar este tom** trava o que foi achado, e **Ouvir de novo** recomeça ao trocar de música.
+  - Já vem ligado nos modos do Estúdio, no Karaokê e na pedaleira inicial de voz. Nos seus presets, ligue no pedal.
+- **Mostrar na pasta** abre a pasta certa no Windows, com a gravação selecionada. Antes, nomes com espaço levavam a Documentos.
+- **A área central rola.** Com painéis abertos, a pedaleira e os controles do pedal continuam ao alcance pela roda do mouse ou pela barra.
+  - Tocar junto, Estúdio, Chiado e Transmitir abrem um de cada vez. O afinador fica fixo no topo e ficou mais baixo.
+  - Rolar a página por cima de um knob não muda mais o valor dele.
+  - Escolher um pedal leva até os controles dele.
+  - **Recolher painel**, no rodapé, deixa ritmo, looper e gravação numa linha só.
+- Na janela pequena, o looper e a gravação não se sobrepõem mais, e a latência não fica cortada.
+
 ## v0.16.0
 
 - **Estúdio** (botão na aba Voz): nove modos que montam a pedaleira de uma voz mixada em cada estilo. Pop, Rock, Rap, Trap, Sertanejo, MPB e acústico, Gospel e balada, R&B e soul, e Eletrônica.

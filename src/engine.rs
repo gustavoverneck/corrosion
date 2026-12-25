@@ -8,6 +8,7 @@
 //! - Blocos removidos voltam para a interface por outra fila, para serem
 //!   liberados fora da thread de áudio.
 
+use crate::keyfind::{KEY, NO_SOURCE};
 use crate::dsp::{Processor, Smoothed};
 use crate::params::{db_to_gain, AtomicF32, SlotShared};
 use anyhow::{anyhow, bail, Context, Result};
@@ -224,6 +225,8 @@ struct Engine {
     cmds: Consumer<Cmd>,
     garbage: Producer<Garbage>,
     tuner: Producer<f32>,
+    /// Som do instrumento que acompanha a voz, para achar o tom.
+    key_tap: Producer<f32>,
     master: Arc<Master>,
     stats: Arc<Stats>,
     l: Vec<f32>,
@@ -316,6 +319,12 @@ impl Engine {
                 let _ = self.tuner.push(x);
             }
         }
+        let key_src = if KEY.active.load(Ordering::Relaxed) { KEY.src.load(Ordering::Relaxed) } else { NO_SOURCE };
+        if key_src == 0 {
+            for &x in l.iter() {
+                let _ = self.key_tap.push(x);
+            }
+        }
         // Aba Bateria: o kit (MIDI) ou a soma dos microfones substitui a entrada.
         let drum_mode = self.master.drums.mode.load(Ordering::Relaxed);
         self.kit.process(l, r, drum_mode == 1);
@@ -359,7 +368,8 @@ impl Engine {
         while i < self.layers.len() {
             let y = &mut self.layers[i];
             let t = if tuning && tuner_src == y.id { Some(&mut self.tuner) } else { None };
-            y.mix_into(l, r, self.pending, direct, t);
+            let k = if key_src == y.id as i32 { Some(&mut self.key_tap) } else { None };
+            y.mix_into(l, r, self.pending, direct, [t, k]);
             if y.closing {
                 let y = self.layers.swap_remove(i);
                 let _ = self.garbage.push(Garbage::Layer(y));
@@ -658,6 +668,8 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
     let (cmd_prod, cmd_cons) = RingBuffer::<Cmd>::new(64);
     let (gb_prod, gb_cons) = RingBuffer::<Garbage>::new(64);
     let (tu_prod, tu_cons) = RingBuffer::<f32>::new(TUNER_RING);
+    let (key_tap, key_cons) = RingBuffer::<f32>::new(sr as usize);
+    crate::keyfind::spawn(key_cons, sr);
     let extra = cfg.extra_channels.len();
     let (rec_prod, rec_cons) = RingBuffer::<f32>::new(crate::recorder::RING / crate::recorder::FRAME * (crate::recorder::FRAME + extra));
     let (kit_prod, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(64);
@@ -678,6 +690,7 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         cmds: cmd_cons,
         garbage: gb_prod,
         tuner: tu_prod,
+        key_tap,
         master: master.clone(),
         stats: stats.clone(),
         l: vec![0.0; MAX_BLOCK],
@@ -1053,6 +1066,7 @@ fn offline_engine(slots: Vec<Slot>, master: Arc<Master>) -> Engine {
     let (_cp, cmd_cons) = RingBuffer::<Cmd>::new(4);
     let (gb_prod, _gc) = RingBuffer::<Garbage>::new(4);
     let (tu_prod, _tc) = RingBuffer::<f32>::new(4);
+    let (key_tap, _kc) = RingBuffer::<f32>::new(4);
     let (rec_prod, _rc) = RingBuffer::<f32>::new(4);
     let (_kp, kit_cons) = RingBuffer::<crate::drumkit::KitCmd>::new(4);
     let (_mp, midi_cons) = RingBuffer::<crate::drumkit::MidiEv>::new(4);
@@ -1065,6 +1079,7 @@ fn offline_engine(slots: Vec<Slot>, master: Arc<Master>) -> Engine {
         cmds: cmd_cons,
         garbage: gb_prod,
         tuner: tu_prod,
+        key_tap,
         master: master.clone(),
         stats,
         l: vec![0.0; MAX_BLOCK],

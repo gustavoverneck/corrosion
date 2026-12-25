@@ -94,6 +94,14 @@ impl App {
         }
     }
 
+    /// Pedais de um instrumento que está tocando.
+    pub(crate) fn board_of(&self, i: Instrument) -> Option<&[UiSlot]> {
+        if i == self.instrument {
+            return Some(&self.slots);
+        }
+        self.layers.parked.get(&i).map(|b| &b.slots[..])
+    }
+
     fn slots_of(&mut self, i: Instrument) -> &mut Vec<UiSlot> {
         if i == self.instrument {
             return &mut self.slots;
@@ -306,7 +314,7 @@ impl App {
     }
 
     pub(crate) fn toggle_layers_panel(&mut self) {
-        self.layers.show = !self.layers.show;
+        self.open_panel(super::Panel::Layers);
         if self.layers.show {
             self.layers.inputs = layers::list_inputs();
         }

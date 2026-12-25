@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub struct AtomicF32(AtomicU32);
 
 impl AtomicF32 {
-    pub fn new(v: f32) -> Self {
+    pub const fn new(v: f32) -> Self {
         Self(AtomicU32::new(v.to_bits()))
     }
     #[inline]

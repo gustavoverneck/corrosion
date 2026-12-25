@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "corrosion"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "android-activity",
  "android_logger",

@@ -21,6 +21,7 @@ pub mod platform;
 pub mod recorder;
 pub mod rhythm;
 pub mod settings;
+mod keyfind;
 mod studio;
 pub mod theme;
 pub mod tuner;

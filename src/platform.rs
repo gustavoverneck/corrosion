@@ -54,18 +54,29 @@ pub fn can_reveal() -> bool {
     !ANDROID
 }
 
+/// Argumentos do Explorer para mostrar um arquivo na pasta dele ou abrir uma
+/// pasta. Só entende barras invertidas.
+#[cfg(any(windows, test))]
+fn explorer_args(p: &Path, file: bool) -> String {
+    let path = p.to_string_lossy().replace('/', "\\");
+    if file { format!("/select,\"{path}\"") } else { format!("\"{path}\"") }
+}
+
 /// Abre o gerenciador de arquivos mostrando o arquivo (ou a pasta).
 pub fn reveal(p: &Path) {
     if ANDROID {
         return;
     }
-    let r = if cfg!(windows) {
-        if p.is_file() {
-            std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn()
-        } else {
-            std::process::Command::new("explorer").arg(p).spawn()
-        }
-    } else if cfg!(target_os = "macos") {
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        // O Explorer lê a linha de comando do jeito dele: as aspas têm de ficar
+        // só em volta do caminho. Com `arg`, um nome com espaços vira
+        // "/select,C:\\…" entre aspas, e ele abre Documentos.
+        std::process::Command::new("explorer").raw_arg(explorer_args(p, p.is_file())).spawn()
+    };
+    #[cfg(not(windows))]
+    let r = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(if p.is_file() { "-R" } else { "" }).arg(p).spawn()
     } else {
         let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
@@ -243,5 +254,17 @@ mod android {
             env.call_method(act, jni::jni_str!("startActivity"), jni::jni_sig!("(Landroid/content/Intent;)V"), &[(&intent).into()])?;
             Ok(())
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explorer_recebe_o_caminho_entre_aspas() {
+        let f = Path::new("C:/Users/Ana/Music/Corrosion/Guitarra + Voz 2026-12-25 00-10.wav");
+        assert_eq!(explorer_args(f, true), "/select,\"C:\\Users\\Ana\\Music\\Corrosion\\Guitarra + Voz 2026-12-25 00-10.wav\"");
+        assert_eq!(explorer_args(Path::new("D:\\Minhas gravações"), false), "\"D:\\Minhas gravações\"");
     }
 }

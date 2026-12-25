@@ -134,10 +134,10 @@ impl App {
             self.ui_inspector(ui);
             return;
         }
-        egui::ScrollArea::vertical().id_salt("drums_view").auto_shrink([false, false]).show(ui, |ui| match self.drum.modo {
+        match self.drum.modo {
             DrumMode::Midi => self.ui_pads(ui, &shared),
             DrumMode::Microfonada => self.ui_mics(ui, &shared),
-        });
+        }
     }
 
     fn ui_midi_port(&mut self, ui: &mut egui::Ui) {
@@ -268,12 +268,12 @@ impl App {
         ui.horizontal_top(|ui| {
             let info_w = 330.0;
             let left = (ui.available_width() - info_w - 24.0).max(400.0);
-            ui.allocate_ui_with_layout(vec2(left, ui.available_height()), Layout::top_down(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(left);
                 self.ui_piece_editor(ui);
             });
             ui.add_space(20.0);
-            ui.allocate_ui_with_layout(vec2(info_w, ui.available_height()), Layout::top_down(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(info_w, 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(info_w);
                 self.ui_kit_options(ui);
             });

@@ -17,7 +17,7 @@ pub struct Mode {
     chain: &'static [(BuiltinKind, bool, &'static [f32])],
 }
 
-// MicPre: corte, corpo, presença, ganho | AutoTune: tom, escala, ms, força, mix
+// MicPre: corte, corpo, presença, ganho | AutoTune: tom, escala, ms, força, mix, tom automático
 // Compressor: limiar, razão, ataque, release, ganho, mix
 // Eq: graves, médios, freq, Q, agudos, passa-altas, passa-baixas
 // DeEsser: freq, limiar, redução | Saturation: tipo, calor, mix, nível
@@ -31,7 +31,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[105.0, -2.5, 2.0, 0.0]),
             (Gate, true, &[-54.0, 200.0]),
-            (AutoTune, false, &[0.0, 0.0, 40.0, 80.0, 100.0]),
+            (AutoTune, false, &[0.0, 0.0, 40.0, 80.0, 100.0, 1.0]),
             (Compressor, true, &[-18.0, 4.0, 2.0, 60.0, 3.0, 100.0]),
             (Compressor, true, &[-26.0, 2.5, 15.0, 250.0, 10.0, 100.0]),
             (Eq, true, &[0.0, 1.0, 3000.0, 0.8, 3.5, 20.0, 20000.0]),
@@ -81,7 +81,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[100.0, -2.0, 3.0, 0.0]),
             (Gate, true, &[-50.0, 160.0]),
-            (AutoTune, true, &[0.0, 0.0, 3.0, 100.0, 100.0]),
+            (AutoTune, true, &[0.0, 0.0, 3.0, 100.0, 100.0, 1.0]),
             (Compressor, true, &[-20.0, 6.0, 1.0, 60.0, 5.0, 100.0]),
             (Compressor, true, &[-26.0, 3.0, 12.0, 200.0, 9.5, 100.0]),
             (Eq, true, &[1.0, 0.0, 1000.0, 0.8, 4.0, 20.0, 20000.0]),
@@ -98,7 +98,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[95.0, -1.0, 2.5, 0.0]),
             (Gate, true, &[-54.0, 220.0]),
-            (AutoTune, false, &[0.0, 0.0, 60.0, 70.0, 100.0]),
+            (AutoTune, false, &[0.0, 0.0, 60.0, 70.0, 100.0, 1.0]),
             (Compressor, true, &[-19.0, 4.0, 6.0, 80.0, 3.0, 100.0]),
             (Compressor, true, &[-25.0, 2.5, 20.0, 260.0, 6.5, 100.0]),
             (Eq, true, &[0.5, 1.5, 2800.0, 0.8, 2.0, 20.0, 20000.0]),
@@ -129,7 +129,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[90.0, -1.5, 2.0, 0.0]),
             (Gate, true, &[-56.0, 280.0]),
-            (AutoTune, false, &[0.0, 0.0, 60.0, 70.0, 100.0]),
+            (AutoTune, false, &[0.0, 0.0, 60.0, 70.0, 100.0, 1.0]),
             (Compressor, true, &[-18.0, 4.0, 5.0, 90.0, 3.0, 100.0]),
             (Compressor, true, &[-24.0, 2.5, 20.0, 300.0, 7.0, 100.0]),
             (Eq, true, &[1.0, 0.5, 2500.0, 0.8, 2.5, 20.0, 20000.0]),
@@ -145,7 +145,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[85.0, -1.0, 1.0, 0.0]),
             (Gate, true, &[-56.0, 240.0]),
-            (AutoTune, false, &[0.0, 0.0, 40.0, 80.0, 100.0]),
+            (AutoTune, false, &[0.0, 0.0, 40.0, 80.0, 100.0, 1.0]),
             (Compressor, true, &[-18.0, 4.0, 3.0, 70.0, 2.0, 100.0]),
             (Compressor, true, &[-28.0, 3.0, 25.0, 280.0, 9.5, 100.0]),
             (Eq, true, &[1.5, -1.0, 1200.0, 0.7, 3.0, 20.0, 20000.0]),
@@ -162,7 +162,7 @@ pub const MODES: &[Mode] = &[
         chain: &[
             (MicPre, true, &[130.0, -3.0, 2.5, 0.0]),
             (Gate, true, &[-50.0, 150.0]),
-            (AutoTune, true, &[0.0, 0.0, 15.0, 90.0, 100.0]),
+            (AutoTune, true, &[0.0, 0.0, 15.0, 90.0, 100.0, 1.0]),
             (Compressor, true, &[-20.0, 8.0, 1.0, 50.0, 5.0, 100.0]),
             (Compressor, true, &[-28.0, 4.0, 8.0, 150.0, 11.5, 100.0]),
             (Eq, true, &[-1.0, 0.0, 1000.0, 0.8, 4.0, 20.0, 20000.0]),

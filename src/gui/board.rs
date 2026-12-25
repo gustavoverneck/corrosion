@@ -1,6 +1,9 @@
 //! Pedaleira (pedais ligados por cabos) e editor do pedal selecionado.
 
 use super::{App, UiSlot};
+use crate::params::SlotShared;
+use crate::dsp::{vocal::KEYS, voice::TUNE_AUTO};
+use crate::keyfind::{Key, KEY};
 use crate::files::{Purpose, Request};
 use crate::chain::{Instrument, SlotKind, SlotSpec};
 use crate::dsp::effects::BuiltinKind;
@@ -117,7 +120,10 @@ impl App {
             self.add_slot(spec);
         }
         match action {
-            Some((i, Act::Select)) => self.selected = if self.selected == Some(i) { None } else { Some(i) },
+            Some((i, Act::Select)) => {
+                self.selected = if self.selected == Some(i) { None } else { Some(i) };
+                self.reveal_inspector = self.selected.is_some();
+            }
             Some((i, Act::Toggle)) => {
                 let s = &self.slots[i].shared;
                 s.bypass.store(!s.bypassed(), Ordering::Relaxed);
@@ -176,6 +182,14 @@ impl App {
     }
 
     pub(crate) fn ui_inspector(&mut self, ui: &mut egui::Ui) {
+        let r = ui.scope(|ui| self.inspector_body(ui)).response.rect;
+        // Pedal recém-escolhido: traz os controles dele para a vista.
+        if std::mem::take(&mut self.reveal_inspector) {
+            ui.scroll_to_rect(r, None);
+        }
+    }
+
+    fn inspector_body(&mut self, ui: &mut egui::Ui) {
         ui.add_space(12.0);
         let Some(i) = self.selected.filter(|&i| i < self.slots.len()) else {
             let msg = if self.slots.is_empty() {
@@ -232,14 +246,12 @@ impl App {
             let info_w = 340.0;
             ui.horizontal_top(|ui| {
                 let left = (ui.available_width() - info_w - 24.0).max(300.0);
-                ui.allocate_ui_with_layout(vec2(left, ui.available_height()), Layout::top_down(Align::Min), |ui| {
-                    egui::ScrollArea::vertical().id_salt("inspector").show(ui, |ui| {
-                        ui.set_width(left);
-                        inspector_params(ui, i, s, accent);
-                    });
+                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left);
+                    inspector_params(ui, i, s, accent);
                 });
                 ui.add_space(20.0);
-                ui.allocate_ui_with_layout(vec2(info_w, ui.available_height()), Layout::top_down(Align::Min), |ui| {
+                ui.allocate_ui_with_layout(vec2(info_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(info_w);
                     inspector_info(ui, s, accent, instrument);
                 });
@@ -388,7 +400,8 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
         }
     }
     // Escolhas (modo, tipo, tom) em texto, logo acima do footswitch.
-    let choices: Vec<String> = defs
+    let auto_key = matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::AutoTune }) && s.shared.p(TUNE_AUTO) > 0.5;
+    let choices: Vec<String> = if auto_key { vec![if on { key_text() } else { tr("Tom automático").into() }] } else { defs
         .iter()
         .enumerate()
         .filter_map(|(k, d)| match d.kind {
@@ -399,7 +412,7 @@ fn pedal(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, selected: bool, dragging: 
             _ => None,
         })
         .take(if knob_ids.len() <= 2 { 4 } else { 1 })
-        .collect();
+        .collect() };
     let two_rows = knob_ids.len() > 2;
     for (n, line) in choices.iter().enumerate() {
         let y = if two_rows { rect_d.bottom() - 64.0 } else { rect_d.bottom() - 70.0 - (choices.len() - 1 - n) as f32 * 15.0 };
@@ -443,6 +456,45 @@ fn note_name(midi: f32) -> String {
     format!("{}{}", N[m.rem_euclid(12) as usize], m.div_euclid(12) - 1)
 }
 
+/// Nome do conjunto de notas: um tom maior e o relativo menor são o mesmo.
+fn key_name(k: Key) -> String {
+    let (maj, min) = if k.minor { ((k.tonic + 3) % 12, k.tonic) } else { (k.tonic, (k.tonic + 9) % 12) };
+    let (a, b) = (trf("{} maior", &[&tr(KEYS[maj])]), trf("{} menor", &[&tr(KEYS[min])]));
+    if k.minor { format!("{b} / {a}") } else { format!("{a} / {b}") }
+}
+
+/// O que o detector de tom sabe agora, em uma linha.
+pub(crate) fn key_text() -> String {
+    match (KEY.key(), KEY.rival()) {
+        (Some(k), None) => trf("Tom: {}", &[&key_name(k)]),
+        (Some(k), Some(r)) => trf("Quase: {} ou {}", &[&key_name(k), &key_name(r)]),
+        _ if KEY.progress() < 1.0 => trf("Descobrindo o tom… {}%", &[&format!("{:.0}", KEY.progress() * 100.0)]),
+        _ => tr("Nenhum tom claro ainda").to_string(),
+    }
+}
+
+/// Leitura e botões do tom automático.
+pub(crate) fn key_status(ui: &mut egui::Ui, s: &SlotShared, accent: Color32) {
+    if s.p(TUNE_AUTO) < 0.5 || s.bypassed() {
+        return;
+    }
+    ui.label(RichText::new(key_text()).font(display(18.0)).color(accent))
+        .on_hover_text(tr("Vem das notas que você canta e, no Tocar junto, também do instrumento que acompanha. Enquanto há dúvida, as notas dos tons possíveis são todas aceitas."));
+    ui.horizontal(|ui| {
+        if let (Some(k), None) = (KEY.key(), KEY.rival()) {
+            if ui.button(tr("Fixar este tom")).on_hover_text(tr("Para de procurar e usa este tom até o fim")).clicked() {
+                s.params[0].set(k.tonic as f32);
+                s.params[1].set(if k.minor { 2.0 } else { 1.0 });
+                s.params[TUNE_AUTO].set(0.0);
+            }
+        }
+        if ui.button(tr("Ouvir de novo")).on_hover_text(tr("Esquece o que ouviu. Use ao trocar de música")).clicked() {
+            KEY.restart();
+        }
+    });
+    ui.add_space(6.0);
+}
+
 /// Coluna da direita do editor: dicas e leituras ao vivo do pedal.
 fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: Instrument) {
     match s.spec.kind {
@@ -464,9 +516,10 @@ fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: In
             hint(ui, &txt, tr("Deixe este pedal antes do amp: com sinal limpo o resultado é melhor. Acordes muito cheios podem soar com leve ondulação."));
         }
         SlotKind::Nativo { efeito: BuiltinKind::AutoTune } => {
+            key_status(ui, &s.shared, accent);
             hint(
                 ui,
-                tr("Escolha o tom e a escala da música. Velocidade baixa (1 a 10 ms) dá o efeito robótico; de 30 a 80 ms a correção fica natural."),
+                tr("Escolha o tom e a escala da música, ou ligue Tom automático. Velocidade baixa (1 a 10 ms) dá o efeito robótico; de 30 a 80 ms a correção fica natural."),
                 tr("Na dúvida sobre o tom, use a escala Cromática: corrige para a nota mais próxima."),
             );
             let sung = s.shared.meters[0].get();
@@ -545,7 +598,9 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
                     });
                 }
                 ParamKind::Choice(opts) => {
-                    ui.horizontal(|ui| {
+                    // Tom automático: a escolha manual não vale.
+                    let auto = k < 2 && matches!(s.spec.kind, SlotKind::Nativo { efeito: BuiltinKind::AutoTune }) && s.shared.p(TUNE_AUTO) > 0.5;
+                    ui.add_enabled_ui(!auto, |ui| ui.horizontal(|ui| {
                         ui.label(RichText::new(tr(d.name)).color(INK_MUTED()));
                         let mut idx = (s.shared.p(k).round() as usize).min(opts.len() - 1);
                         // Poucas opções: botões lado a lado. Muitas (ex.: 12 tons): lista suspensa.
@@ -563,7 +618,7 @@ fn inspector_params(ui: &mut egui::Ui, i: usize, s: &mut UiSlot, accent: Color32
                         if changed {
                             s.shared.params[k].set(idx as f32);
                         }
-                    });
+                    }));
                 }
                 _ => {}
             }

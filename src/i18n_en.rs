@@ -184,7 +184,7 @@ pub fn en(s: &str) -> Option<&'static str> {
         "Com o baixo em afinação padrão, ele vai soar como {}." => "With the bass in standard tuning, it will sound as {}.",
         "Com a guitarra em afinação padrão, ela vai soar como {}." => "With the guitar in standard tuning, it will sound as {}.",
         "Deixe este pedal antes do amp: com sinal limpo o resultado é melhor. Acordes muito cheios podem soar com leve ondulação." => "Keep this pedal before the amp: it works best on a clean signal. Very dense chords may wobble slightly.",
-        "Escolha o tom e a escala da música. Velocidade baixa (1 a 10 ms) dá o efeito robótico; de 30 a 80 ms a correção fica natural." => "Choose the song's key and scale. A low speed (1 to 10 ms) gives the robotic effect; from 30 to 80 ms the correction sounds natural.",
+        "Escolha o tom e a escala da música, ou ligue Tom automático. Velocidade baixa (1 a 10 ms) dá o efeito robótico; de 30 a 80 ms a correção fica natural." => "Choose the song's key and scale, or turn on Automatic key. A low speed (1 to 10 ms) gives the robotic effect; from 30 to 80 ms the correction sounds natural.",
         "Na dúvida sobre o tom, use a escala Cromática: corrige para a nota mais próxima." => "Not sure about the key? Use the Chromatic scale: it corrects to the nearest note.",
         "Cantando {} ({:+} cents), corrigindo para {}" => "Singing {} ({:+} cents), correcting to {}",
         "Cante uma nota para ver a correção." => "Sing a note to see the correction.",
@@ -706,6 +706,23 @@ pub fn en(s: &str) -> Option<&'static str> {
         "Gate" => "Gate",
         "Pan" => "Pan",
         "Afinação" => "Tuning",
+
+        // ---------------------------------------------------------- tom automático
+        "Abrir painel" => "Open panel",
+        "Recolher painel" => "Collapse panel",
+        "Ritmo, looper e gravação numa linha só: sobra mais espaço para a pedaleira" => "Rhythm, looper and recording on a single line: more room for the pedalboard",
+        "Tom automático" => "Automatic key",
+        "{} maior" => "{} major",
+        "{} menor" => "{} minor",
+        "Tom: {}" => "Key: {}",
+        "Quase: {} ou {}" => "Almost: {} or {}",
+        "Descobrindo o tom… {}%" => "Finding the key… {}%",
+        "Nenhum tom claro ainda" => "No clear key yet",
+        "Vem das notas que você canta e, no Tocar junto, também do instrumento que acompanha. Enquanto há dúvida, as notas dos tons possíveis são todas aceitas." => "It comes from the notes you sing and, in Play together, also from the instrument playing along. While in doubt, the notes of every possible key are accepted.",
+        "Fixar este tom" => "Lock this key",
+        "Para de procurar e usa este tom até o fim" => "Stops searching and uses this key until the end",
+        "Ouvir de novo" => "Listen again",
+        "Esquece o que ouviu. Use ao trocar de música" => "Forgets what it heard. Use it when you change songs",
 
         // ---------------------------------------------------------- estúdio de voz
         "Saturação" => "Saturation",

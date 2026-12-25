@@ -15,28 +15,31 @@ const CARD_H: f32 = 96.0;
 impl App {
     pub(crate) fn ui_deck(&mut self, ui: &mut egui::Ui) {
         let gap = 12.0;
-        let w = ui.available_width() - 2.0 * gap - 8.0;
-        let widths = [w * 0.38, w * 0.34, w * 0.28];
+        // Cada cartão tem o mínimo que o conteúdo pede; o que sobra é repartido.
+        const MIN: [f32; 3] = [412.0, 424.0, 290.0];
+        let extra = (ui.available_width() - 2.0 * gap - 8.0 - MIN.iter().sum::<f32>()).max(0.0);
+        let widths = [MIN[0] + extra * 0.38, MIN[1] + extra * 0.32, MIN[2] + extra * 0.30];
+        let card_h = if self.settings.deck_min { 30.0 } else { CARD_H };
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(vec2(widths[0], CARD_H + 20.0), Layout::top_down(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(widths[0], card_h + 20.0), Layout::top_down(Align::Min), |ui| {
                 widgets::card(ui, "", |ui| {
                     ui.set_width(widths[0] - 30.0);
-                    ui.set_min_height(CARD_H);
+                    ui.set_min_height(card_h);
                     ui.vertical(|ui| self.ui_rhythm_card(ui));
                 })
             });
-            ui.allocate_ui_with_layout(vec2(widths[1], CARD_H + 20.0), Layout::top_down(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(widths[1], card_h + 20.0), Layout::top_down(Align::Min), |ui| {
                 widgets::card(ui, "", |ui| {
                     ui.set_width(widths[1] - 30.0);
-                    ui.set_min_height(CARD_H);
+                    ui.set_min_height(card_h);
                     ui.vertical(|ui| self.ui_looper_card(ui));
                 })
             });
-            ui.allocate_ui_with_layout(vec2(widths[2], CARD_H + 20.0), Layout::top_down(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(widths[2], card_h + 20.0), Layout::top_down(Align::Min), |ui| {
                 widgets::card(ui, "", |ui| {
                     ui.set_width(widths[2] - 30.0);
-                    ui.set_min_height(CARD_H);
+                    ui.set_min_height(card_h);
                     ui.vertical(|ui| self.ui_recorder_card(ui));
                 })
             });
@@ -97,6 +100,9 @@ impl App {
                 ui.painter().circle_filled(c, 4.5, if lit { col } else { dim(col, 0.18) });
             }
         });
+        if self.settings.deck_min {
+            return;
+        }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let mut metro = rc.metro_on.load(Ordering::Relaxed);
@@ -183,6 +189,9 @@ impl App {
                 }
             });
         });
+        if self.settings.deck_min {
+            return;
+        }
         ui.add_space(6.0);
         let sr = self.running.as_ref().map(|r| r.sample_rate).unwrap_or(48000) as f32;
         let len = rc.loop_len.load(Ordering::Relaxed) as f32;
@@ -206,6 +215,7 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             widgets::caption(ui, "Volume");
+            ui.spacing_mut().slider_width = (ui.available_width() - 230.0).clamp(60.0, 180.0);
             let mut ldb = rc.loop_db.get();
             if ui.add(egui::Slider::new(&mut ldb, -40.0..=6.0).show_value(false)).changed() {
                 rc.loop_db.set(ldb);
@@ -258,6 +268,9 @@ impl App {
         });
         if toggle {
             self.toggle_recording();
+        }
+        if self.settings.deck_min {
+            return;
         }
         ui.add_space(6.0);
         // Formato e fontes: resumo clicável com as opções mais usadas.
