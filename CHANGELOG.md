@@ -2,6 +2,12 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.20.0
+
+- **Corrigido o ruído por cima do som alto.** O limitador de proteção cortava o topo da onda de uma vez, e cada corte dava um estalinho: dezenas por segundo com o volume acima do teto. O novo limitador prevê o pico e abaixa o ganho em curva, sem estalo. Acrescenta só 0,5 ms de atraso, e nada se ele estiver desligado.
+  - Vale também para a transmissão e para a gravação "só o instrumento", que cortava o som alto.
+- Quando o som passa muito do teto, um aviso oferece **baixar o volume** na medida certa. Clicar no número do limitador faz o mesmo.
+
 ## v0.19.0
 
 - **O Mixer agora é uma aba própria**, ao lado das abas de instrumento: só os programas e a transmissão, sem pedaleira, ritmo ou looper em volta. A aba fica vermelha enquanto a transmissão está no ar.

@@ -10,6 +10,7 @@
 //! tem o seu relógio, então a leitura da fila é reamostrada de leve para manter
 //! o nível estável, sem cortes.
 
+use crate::dsp::limiter::Limiter;
 use crate::params::db_to_gain;
 use crate::engine::{build_input_any, dir_config, Master};
 use anyhow::{anyhow, bail, Context, Result};
@@ -156,6 +157,8 @@ struct Mixer {
     mic: Option<(Consumer<f32>, Reader<1>)>,
     gain: f32,
     mic_gain: f32,
+    /// A soma de tudo não pode estourar, nem estalar ao ser segurada.
+    lim: Limiter,
 }
 
 impl Mixer {
@@ -194,24 +197,11 @@ impl Mixer {
                 l += x * a.gain;
                 r += y * a.gain;
             }
-            let (l, r) = (soft_clip(l), soft_clip(r));
+            let (l, r, _) = self.lim.tick(l, r);
             peak = peak.max(l.abs()).max(r.abs());
             write(i, l, r);
         }
         s.peak.set(s.peak.get().max(peak));
-    }
-}
-
-/// Transparente até 0,8; daí em diante arredonda e nunca passa de 1.
-#[inline]
-fn soft_clip(x: f32) -> f32 {
-    let a = x.abs();
-    if !x.is_finite() {
-        0.0
-    } else if a <= 0.8 {
-        x
-    } else {
-        x.signum() * (0.8 + 0.2 * ((a - 0.8) / 0.2).tanh())
     }
 }
 
@@ -274,6 +264,7 @@ impl Broadcast {
             mic: mic_in.map(|(cons, msr)| (cons, Reader::new(msr as f32, sr as f32))),
             gain: 0.0,
             mic_gain: 0.0,
+            lim: Limiter::new(sr as f32, 0.95),
         };
         let err = on_error(lost.clone());
         let out = match c.format {
@@ -432,6 +423,7 @@ mod tests {
             mic: None,
             gain: 0.0,
             mic_gain: 0.0,
+            lim: Limiter::new(48_000.0, 0.95),
         };
         let mut open = |db: f32| {
             let (p, queue) = RingBuffer::<f32>::new(RING);
@@ -459,14 +451,6 @@ mod tests {
         }
         assert!((last.0 - 0.2).abs() < 1e-3 && (last.1 - 0.1).abs() < 1e-3, "{last:?}");
         assert_eq!(m.apps.len(), 1);
-    }
-
-    #[test]
-    fn nunca_passa_de_um() {
-        for x in [0.5, 0.8, 1.0, 5.0, -5.0, f32::NAN, f32::INFINITY] {
-            assert!(soft_clip(x).abs() <= 1.0);
-        }
-        assert_eq!(soft_clip(0.5), 0.5);
     }
 
     #[test]
