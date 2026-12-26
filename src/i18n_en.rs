@@ -708,6 +708,11 @@ pub fn en(s: &str) -> Option<&'static str> {
         "Afinação" => "Tuning",
 
         // ---------------------------------------------------------- mixer
+        "Programas" => "Programs",
+        "Ligar o Corrosion" => "Turn Corrosion on",
+        "Desligar o Corrosion" => "Turn Corrosion off",
+        "O mixer funciona mesmo com o áudio do Corrosion desligado" => "The mixer works even with Corrosion's audio off",
+        "Incluir ritmo e looper do Corrosion" => "Include Corrosion's rhythm and looper",
         "Mixer" => "Mixer",
         "O volume de cada programa, no seu fone e na transmissão (chamadas e lives)" => "The volume of each program, in your headphones and in the broadcast (calls and streams)",
         "Duas misturas separadas: o que você ouve e o que vai para a transmissão. Programa novo começa fora da transmissão, até você ligar." => "Two separate mixes: what you hear and what goes to the broadcast. A new program starts out of the broadcast until you turn it on.",

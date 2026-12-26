@@ -47,7 +47,16 @@ pub fn list_devices() -> Result<Devices> {
 /// Parece um cabo virtual (e não uma placa ou fone)?
 pub fn is_virtual(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["vb-audio", "cable input", "voicemeeter", "virtual", "null output", "blackhole"].iter().any(|k| n.contains(k))
+    ["vb-audio", "cable in", "voicemeeter", "virtual", "null output", "blackhole"].iter().any(|k| n.contains(k))
+}
+
+/// O melhor cabo para começar: o VB-CABLE novo tem também uma entrada de 16
+/// canais, mas a comum é a que combina com o "CABLE Output" das chamadas.
+pub fn best_cable(outputs: &[String]) -> Option<String> {
+    let has = |n: &str, k: &str| n.to_lowercase().contains(k);
+    let mut v: Vec<&String> = outputs.iter().filter(|n| is_virtual(n)).collect();
+    v.sort_by_key(|n| if has(n, "cable input") { 0 } else if has(n, "16ch") { 2 } else { 1 });
+    v.first().map(|n| n.to_string())
 }
 
 /// Lê uma fila de quadros de `CH` canais numa taxa ligeiramente ajustada,
@@ -458,6 +467,14 @@ mod tests {
             assert!(soft_clip(x).abs() <= 1.0);
         }
         assert_eq!(soft_clip(0.5), 0.5);
+    }
+
+    #[test]
+    fn prefere_o_cabo_comum() {
+        let v = ["Fone (USB)", "CABLE In 16ch (VB-Audio Virtual Cable)", "CABLE Input (VB-Audio Virtual Cable)"].map(String::from);
+        assert_eq!(best_cable(&v).as_deref(), Some("CABLE Input (VB-Audio Virtual Cable)"));
+        assert_eq!(best_cable(&v[..2]).as_deref(), Some("CABLE In 16ch (VB-Audio Virtual Cable)"));
+        assert_eq!(best_cable(&v[..1]), None);
     }
 
     #[test]

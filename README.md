@@ -195,7 +195,7 @@ Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão)
 
 ### Mixer e transmissão
 
-O botão **Mixer**, no topo, tem duas misturas separadas:
+A aba **Mixer**, depois das abas de instrumento, tem duas misturas separadas:
 
 - **Você ouve**: o volume de cada programa no seu fone. É o mesmo volume do mixer do Windows, sem atraso.
 - **Transmissão**: o que vai para a chamada ou a live, com um volume próprio para cada programa. Nada entra sem você ligar em **Vai**.

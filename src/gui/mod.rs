@@ -657,6 +657,7 @@ impl App {
     /// Troca de aba: guarda a pedaleira atual e mostra a do outro instrumento.
     /// O ritmo não muda (é compartilhado entre as abas).
     pub(crate) fn switch_instrument(&mut self, to: Instrument) {
+        self.send_out.show = false;
         if to == self.instrument {
             return;
         }
@@ -931,9 +932,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (n, inst) in Instrument::ALL.into_iter().enumerate() {
-                    let sel = inst == self.instrument;
+                    let sel = inst == self.instrument && !self.send_out.show;
                     let text = RichText::new(tr(inst.label())).font(display(16.0)).color(if sel { INK() } else { INK_MUTED() });
-                    let b = egui::Button::new(text).fill(if sel { PLATE_HI() } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(86.0, 32.0)).corner_radius(6);
+                    let b = egui::Button::new(text).fill(if sel { PLATE_HI() } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).min_size(vec2(78.0, 32.0)).corner_radius(6);
                     let mut tip = trf("Pedaleira de {} (Ctrl+{})", &[&tr(inst.label()).to_lowercase(), &(n + 1)]);
                     if together {
                         tip.push('\n');
@@ -955,12 +956,15 @@ impl App {
                         switch_to = Some(inst);
                     }
                 }
+                if !crate::platform::ANDROID {
+                    self.ui_mixer_tab(ui);
+                }
             });
             if let Some(to) = switch_to {
                 self.switch_instrument(to);
             }
-            let wide = ui.available_width() > 640.0;
-            if chip(ui, together || self.layers.show, if wide { tr("Tocar junto") } else { "+" }, PATINA())
+            let wide = ui.available_width() > 610.0;
+            if !self.send_out.show && chip(ui, together || self.layers.show, if wide { tr("Tocar junto") } else { "+" }, PATINA())
                 .on_hover_text(tr("Mais de um instrumento ao mesmo tempo, cada um no seu dispositivo"))
                 .clicked()
             {
@@ -973,22 +977,41 @@ impl App {
                     self.settings_open = true;
                 }
                 ui.add_space(8.0);
-                self.ui_preset_menu(ui);
-                widgets::caption(ui, "Preset");
-                ui.add_space(8.0);
-                if !crate::platform::ANDROID {
-                    let live = self.send_out.live.is_some();
-                    if chip(ui, live || self.send_out.show, if live { tr("No ar") } else { tr("Mixer") }, if live { SIGNAL() } else { PATINA() })
-                        .on_hover_text(tr("O volume de cada programa, no seu fone e na transmissão (chamadas e lives)"))
-                        .clicked()
-                    {
-                        self.toggle_send_panel();
-                    }
+                // Preset é da pedaleira: na aba do mixer não faz sentido.
+                if !self.send_out.show {
+                    self.ui_preset_menu(ui);
+                    widgets::caption(ui, "Preset");
                     ui.add_space(8.0);
                 }
                 self.ui_update_chip(ui);
             });
         });
+    }
+
+    /// Aba do mixer, separada das de instrumento. Fica vermelha com a
+    /// transmissão no ar, para isso ser visto de qualquer aba.
+    fn ui_mixer_tab(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        let (line, _) = ui.allocate_exact_size(vec2(1.0, 20.0), egui::Sense::hover());
+        ui.painter().rect_filled(line, 0.0, PLATE_HI());
+        ui.add_space(8.0);
+        let (sel, live) = (self.send_out.show, self.send_out.live.is_some());
+        let col = if live { SIGNAL() } else if sel { INK() } else { INK_MUTED() };
+        let text = RichText::new(tr("Mixer")).font(display(16.0)).color(col);
+        let fill = if sel { PLATE_HI() } else if live { dim(SIGNAL(), 0.2) } else { Color32::TRANSPARENT };
+        let r = ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::NONE).min_size(vec2(78.0, 32.0)).corner_radius(6));
+        if live {
+            ui.painter().circle_filled(egui::pos2(r.rect.right() - 7.0, r.rect.top() + 7.0), 3.5, SIGNAL());
+        }
+        if sel {
+            let y = r.rect.bottom() + 3.0;
+            ui.painter().line_segment([egui::pos2(r.rect.left() + 12.0, y), egui::pos2(r.rect.right() - 12.0, y)], Stroke::new(2.0_f32, if live { SIGNAL() } else { PATINA() }));
+        }
+        let tip = tr("O volume de cada programa, no seu fone e na transmissão (chamadas e lives)");
+        let r = r.on_hover_text(if live { format!("{}\n{tip}", tr("No ar")) } else { tip.to_string() });
+        if r.clicked() && !sel {
+            self.open_mixer();
+        }
     }
 
     fn ui_preset_menu(&mut self, ui: &mut egui::Ui) {
@@ -1183,6 +1206,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(22.0);
             let min = self.settings.deck_min;
+            if !self.send_out.show {
             if ui
                 .small_button(if min { tr("Abrir painel") } else { tr("Recolher painel") })
                 .on_hover_text(tr("Ritmo, looper e gravação numa linha só: sobra mais espaço para a pedaleira"))
@@ -1190,6 +1214,7 @@ impl App {
             {
                 self.settings.deck_min = !min;
                 let _ = self.settings.save();
+            }
             }
             ui.label(RichText::new(&self.status).small().color(INK_MUTED()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1449,20 +1474,26 @@ impl eframe::App for App {
         egui::Panel::top("header")
             .frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin { left: 18, right: 18, top: 8, bottom: 6 }))
             .show_inside(ui, |ui| self.ui_header(ui));
+        // No mixer, a faixa do instrumento e o painel de baixo saem da frente.
+        let mixer = self.send_out.show;
+        if !mixer {
         egui::Panel::top("strip")
             .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 4)).stroke(Stroke::new(1.0_f32, PLATE())))
             .show_inside(ui, |ui| self.ui_strip(ui));
+        }
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin::symmetric(18, 3)))
             .show_inside(ui, |ui| self.ui_status(ui));
+        if !mixer {
         egui::Panel::bottom("deck")
             .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 10)).stroke(Stroke::new(1.0_f32, PLATE())))
             .show_inside(ui, |ui| self.ui_deck(ui));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin::symmetric(18, 12)))
             .show_inside(ui, |ui| {
                 self.ui_error_banner(ui);
-                if self.show_tuner {
+                if self.show_tuner && !mixer {
                     self.ui_tuner(ui);
                 }
                 // Daqui para baixo a página rola: a pedaleira nunca fica sem acesso.
@@ -1472,6 +1503,11 @@ impl eframe::App for App {
                     area = area.vertical_scroll_offset(0.0);
                 }
                 area.show(ui, |ui| {
+                if mixer {
+                    self.ui_mixer(ui);
+                    widgets::page_wheel(ui);
+                    return;
+                }
                 if self.layers.show {
                     self.ui_layers(ui);
                 }
@@ -1480,9 +1516,6 @@ impl eframe::App for App {
                 }
                 if self.hiss.show && self.viewing_main() {
                     self.ui_hiss(ui);
-                }
-                if self.send_out.show {
-                    self.ui_send(ui);
                 }
                 if self.instrument == Instrument::Bateria {
                     self.ui_drums(ui);

@@ -40,17 +40,16 @@ impl App {
         // Primeira vez: já aponta para o cabo virtual, se houver um.
         if self.settings.send_device.is_none() {
             if let Some(d) = &self.send_out.devices {
-                self.settings.send_device = d.outputs.iter().find(|n| broadcast::is_virtual(n)).cloned();
+                self.settings.send_device = broadcast::best_cable(&d.outputs);
             }
         }
     }
 
-    pub(crate) fn toggle_send_panel(&mut self) {
+    /// Mostra a aba do mixer.
+    pub(crate) fn open_mixer(&mut self) {
         self.open_panel(super::Panel::Send);
-        if self.send_out.show {
-            self.refresh_send_devices();
-            self.send_out.hub.get_or_insert_with(Hub::start);
-        }
+        self.refresh_send_devices();
+        self.send_out.hub.get_or_insert_with(Hub::start);
     }
 
     pub(crate) fn close_send(&mut self) {
@@ -170,29 +169,43 @@ impl App {
         }
     }
 
-    pub(crate) fn ui_send(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::new().fill(PANEL()).corner_radius(10).inner_margin(egui::Margin::symmetric(18, 14)).show(ui, |ui| {
+    /// A aba do mixer inteira.
+    pub(crate) fn ui_mixer(&mut self, ui: &mut egui::Ui) {
+        let card = || egui::Frame::new().fill(PANEL()).corner_radius(10).inner_margin(egui::Margin::symmetric(20, 16));
+        card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("Mixer")).font(display(22.0)).color(INK()));
+                ui.label(RichText::new(tr("Programas")).font(display(22.0)).color(INK()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tr("Fechar")).clicked() {
-                        self.send_out.show = false;
+                    // A faixa do instrumento não aparece aqui; ligar o Corrosion, sim.
+                    let on = self.running.is_some();
+                    if ui.button(if on { tr("Desligar o Corrosion") } else { tr("Ligar o Corrosion") }).on_hover_text(tr("O mixer funciona mesmo com o áudio do Corrosion desligado")).clicked() {
+                        if on {
+                            self.stop();
+                        } else {
+                            self.start();
+                        }
                     }
+                });
+            });
+            ui.label(RichText::new(tr("Duas misturas separadas: o que você ouve e o que vai para a transmissão. Programa novo começa fora da transmissão, até você ligar.")).color(INK_MUTED()));
+            ui.add_space(12.0);
+            self.ui_mixer_rows(ui);
+        });
+        ui.add_space(12.0);
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Transmissão")).font(display(22.0)).color(INK()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(tr("Atualizar lista")).clicked() {
                         self.refresh_send_devices();
                     }
                 });
             });
-            ui.label(
-                RichText::new(tr("Duas misturas separadas: o que você ouve e o que vai para a transmissão. Programa novo começa fora da transmissão, até você ligar.")).color(INK_MUTED()),
-            );
             ui.add_space(8.0);
             self.ui_send_devices(ui);
-            ui.add_space(10.0);
-            self.ui_mixer_rows(ui);
         });
-        ui.add_space(10.0);
     }
 
     fn ui_send_devices(&mut self, ui: &mut egui::Ui) {
@@ -249,8 +262,10 @@ impl App {
             ui.add_enabled(s.send_mic.is_some(), egui::Slider::new(&mut s.send_mic_db, -40.0..=24.0).suffix(" dB").fixed_decimals(0));
             ui.end_row();
         });
-        if s.send_device.as_deref().is_some_and(|n| n.to_lowercase().contains("cable input")) {
-            ui.add_space(4.0);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| widgets::toggle(ui, &mut s.send_rhythm, tr("Incluir ritmo e looper do Corrosion"), PATINA()));
+        if s.send_device.as_deref().is_some_and(|n| n.to_lowercase().contains("cable in")) {
+            ui.add_space(8.0);
             ui.colored_label(
                 BRASS(),
                 tr("No app da chamada, escolha “CABLE Output” como microfone, não compartilhe o som do computador e desligue a supressão de ruído e o cancelamento de eco: eles cortam a música."),
@@ -267,7 +282,9 @@ impl App {
         let on_air = self.send_out.live.is_some();
         let apps = self.send_out.apps.clone();
         let mut silence = None;
-        egui::Grid::new("mixer").num_columns(7).spacing([14.0, 9.0]).striped(true).min_row_height(30.0).show(ui, |ui| {
+        // Os dois volumes dividem o que sobra da largura.
+        ui.spacing_mut().slider_width = ((ui.available_width() - 720.0) / 2.0).clamp(150.0, 320.0);
+        egui::Grid::new("mixer").num_columns(7).spacing([16.0, 12.0]).striped(true).min_row_height(34.0).show(ui, |ui| {
             let head = |ui: &mut egui::Ui, t: &str, c| ui.label(RichText::new(t).font(display(15.0)).color(c));
             ui.label("");
             head(ui, tr("Você ouve"), PATINA());
@@ -291,7 +308,7 @@ impl App {
             let s = &mut self.settings;
             ui.horizontal(|ui| widgets::toggle(ui, &mut s.send_main, tr("Vai"), SIGNAL()));
             ui.add_enabled(s.send_main, egui::Slider::new(&mut s.send_gain_db, -40.0..=12.0).suffix(" dB").fixed_decimals(0));
-            ui.add_enabled_ui(s.send_main, |ui| ui.checkbox(&mut s.send_rhythm, tr("Com ritmo e looper")));
+            ui.label("");
             ui.end_row();
 
             for a in apps.iter().filter(|a| !a.system).chain(apps.iter().filter(|a| a.system)) {

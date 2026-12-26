@@ -2,6 +2,11 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.19.0
+
+- **O Mixer agora é uma aba própria**, ao lado das abas de instrumento: só os programas e a transmissão, sem pedaleira, ritmo ou looper em volta. A aba fica vermelha enquanto a transmissão está no ar.
+- Com o VB-CABLE novo, a primeira escolha é o **CABLE Input**, e não mais o "CABLE In 16ch". Se você já tinha uma saída escolhida, ela é mantida.
+
 ## v0.18.0
 
 - **Mixer** (no lugar do botão Transmitir): todos os programas que tocam som no computador, com duas misturas separadas.
