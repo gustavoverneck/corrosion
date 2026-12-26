@@ -46,6 +46,17 @@ pub fn default_vst3_dir() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Um programa do computador no mixer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppCfg {
+    /// Vai para a transmissão.
+    pub send: bool,
+    pub send_db: f32,
+    /// Calado só no fone enquanto é transmitido: o volume que ele tinha.
+    pub hush: Option<f32>,
+}
+
 /// Um instrumento que toca junto do principal, com a própria entrada.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,6 +96,10 @@ pub struct Settings {
     pub send_gain_db: f32,
     pub send_mic_db: f32,
     pub send_rhythm: bool,
+    /// O som do Corrosion vai para a transmissão.
+    pub send_main: bool,
+    /// Programas do mixer (chave = executável). Quem não está aqui não é transmitido.
+    pub apps: BTreeMap<String, AppCfg>,
     /// Painel de baixo recolhido a uma linha.
     pub deck_min: bool,
     /// Tocar junto: um registro por instrumento (chave = `Instrument::slug`).
@@ -121,6 +136,8 @@ impl Default for Settings {
             send_gain_db: 0.0,
             send_mic_db: 0.0,
             send_rhythm: true,
+            send_main: true,
+            apps: BTreeMap::new(),
             deck_min: false,
             layers: BTreeMap::new(),
             folders: Folders::default(),

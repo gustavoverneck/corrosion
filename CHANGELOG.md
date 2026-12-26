@@ -2,6 +2,16 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.18.0
+
+- **Mixer** (no lugar do botão Transmitir): todos os programas que tocam som no computador, com duas misturas separadas.
+  - **Você ouve**: volume e mudo de cada programa no seu fone.
+  - **Transmissão**: escolha quais programas vão para a chamada ou a live, cada um com o seu volume. Dá para ouvir o Discord e deixá-lo fora, ou calar a música só para você.
+  - Programa novo começa fora da transmissão. A escolha fica salva.
+  - A transmissão funciona também com o áudio do Corrosion desligado.
+  - O controle por programa precisa do Windows 10 versão 2004 ou mais novo.
+- **Entrada e saída na faixa de controle**: o nome do dispositivo aparece embaixo de cada medidor. Clique para trocar o dispositivo ou o canal sem abrir as Configurações.
+
 ## v0.17.0
 
 - **Tom automático** na Afinação automática: o Corrosion descobre o tom da música pelas notas que você canta e, no Tocar junto, também pelos acordes da guitarra, do baixo ou do sax.

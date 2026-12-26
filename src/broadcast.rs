@@ -15,7 +15,8 @@ use crate::engine::{build_input_any, dir_config, Master};
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
-use rtrb::{Consumer, RingBuffer};
+use crate::apps::Feed;
+use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -24,6 +25,9 @@ pub const RING: usize = 32_768;
 /// Quanto som fica guardado na fila (s). Numa chamada 30 ms não se notam, e a
 /// folga aguenta blocos grandes dos dois lados.
 const TARGET_S: f32 = 0.030;
+
+/// Programas ao mesmo tempo na transmissão.
+const MAX_APPS: usize = 24;
 
 pub type Tap = Arc<Mutex<Consumer<f32>>>;
 
@@ -123,8 +127,21 @@ impl<const CH: usize> Reader<CH> {
     }
 }
 
+/// Um programa do computador na mistura.
+struct AppIn {
+    feed: Feed,
+    rd: Reader<2>,
+    ratio: f64,
+    gain: f32,
+}
+
 struct Mixer {
-    tap: Tap,
+    /// Som do Corrosion; sem ele com o áudio desligado.
+    tap: Option<Tap>,
+    /// Programas que entram com a transmissão aberta.
+    feeds: Consumer<Feed>,
+    apps: Vec<AppIn>,
+    sr: f32,
     master: Arc<Master>,
     main: Reader<2>,
     mic: Option<(Consumer<f32>, Reader<1>)>,
@@ -135,12 +152,18 @@ struct Mixer {
 impl Mixer {
     fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
         crate::dsp::no_denormals();
+        while self.apps.len() < self.apps.capacity() {
+            let Ok(feed) = self.feeds.pop() else { break };
+            self.apps.push(AppIn { feed, rd: Reader::new(crate::apps::APP_SR as f32, self.sr), ratio: 1.0, gain: 0.0 });
+        }
+        // Programa fechado ou tirado da transmissão.
+        self.apps.retain(|a| !a.feed.queue.is_abandoned());
+        for a in self.apps.iter_mut() {
+            a.ratio = a.rd.begin(&mut a.feed.queue, frames);
+        }
         // Só esta stream usa a fila; a trava nunca é disputada na prática.
-        let Ok(mut tap) = self.tap.try_lock() else {
-            (0..frames).for_each(|i| write(i, 0.0, 0.0));
-            return;
-        };
-        let ratio = self.main.begin(&mut tap, frames);
+        let mut tap = self.tap.as_ref().and_then(|t| t.try_lock().ok());
+        let ratio = tap.as_mut().map(|t| self.main.begin(t, frames)).unwrap_or(1.0);
         let mic_ratio = self.mic.as_mut().map(|(c, r)| r.begin(c, frames)).unwrap_or(1.0);
         let s = &self.master.send;
         let (g, mg) = (db_to_gain(s.gain_db.get()), db_to_gain(s.mic_db.get()));
@@ -148,13 +171,19 @@ impl Mixer {
         for i in 0..frames {
             self.gain += (g - self.gain) * 0.002;
             self.mic_gain += (mg - self.mic_gain) * 0.002;
-            let [mut l, mut r] = self.main.next(&mut tap, ratio);
+            let [mut l, mut r] = tap.as_mut().map(|t| self.main.next(t, ratio)).unwrap_or_default();
             l *= self.gain;
             r *= self.gain;
             if let Some((c, rd)) = self.mic.as_mut() {
                 let v = rd.next(c, mic_ratio)[0] * self.mic_gain;
                 l += v;
                 r += v;
+            }
+            for a in self.apps.iter_mut() {
+                let [x, y] = a.rd.next(&mut a.feed.queue, a.ratio);
+                a.gain += (db_to_gain(a.feed.ctl.gain_db.get()) - a.gain) * 0.002;
+                l += x * a.gain;
+                r += y * a.gain;
             }
             let (l, r) = (soft_clip(l), soft_clip(r));
             peak = peak.max(l.abs()).max(r.abs());
@@ -186,8 +215,11 @@ pub struct Broadcast {
 }
 
 impl Broadcast {
-    /// `src_sr` é a taxa do motor; `mic` é o nome do microfone de fala, se houver.
-    pub fn open(device: &str, mic: Option<&str>, src_sr: u32, tap: Tap, master: Arc<Master>) -> Result<Self> {
+    /// `main` é o som do Corrosion e a taxa do motor (`None` com ele desligado);
+    /// `mic` é o nome do microfone de fala, se houver. Devolve também por onde
+    /// entregar os programas capturados.
+    pub fn open(device: &str, mic: Option<&str>, main: Option<(Tap, u32)>, master: Arc<Master>) -> Result<(Self, Producer<Feed>)> {
+        let (tap, src_sr) = main.map_or((None, 48_000), |(t, sr)| (Some(t), sr));
         let host = cpal::default_host();
         // Nome exato, sem cair na saída padrão: o som não pode ir parar noutro lugar.
         let dev = host
@@ -216,14 +248,18 @@ impl Broadcast {
         let c = dir_config(&dev, false, sr).ok_or_else(|| anyhow!("a saída não aceita {sr} Hz"))?;
         let conf = StreamConfig { channels: c.channels, sample_rate: sr, buffer_size: cpal::BufferSize::Default };
         // Joga fora o que sobrou de uma transmissão anterior.
-        if let Ok(mut t) = tap.lock() {
+        if let Some(mut t) = tap.as_ref().and_then(|t| t.lock().ok()) {
             let n = t.slots();
             if let Ok(chunk) = t.read_chunk(n) {
                 chunk.commit_all();
             }
         }
+        let (feed_in, feeds) = RingBuffer::<Feed>::new(MAX_APPS);
         let mixer = Mixer {
             tap,
+            feeds,
+            apps: Vec::with_capacity(MAX_APPS),
+            sr: sr as f32,
             master: master.clone(),
             main: Reader::new(src_sr as f32, sr as f32),
             mic: mic_in.map(|(cons, msr)| (cons, Reader::new(msr as f32, sr as f32))),
@@ -245,7 +281,7 @@ impl Broadcast {
         }
         out.play().context("iniciando a saída")?;
         master.send.on.store(true, Ordering::Release);
-        Ok(Self { _mic: mic_stream, _out: out, master, lost })
+        Ok((Self { _mic: mic_stream, _out: out, master, lost }, feed_in))
     }
 
     /// O dispositivo sumiu ou deu erro?
@@ -371,6 +407,49 @@ mod tests {
         let r = rd.begin(&mut c, 480);
         let v: Vec<f32> = (0..1_000).map(|_| rd.next(&mut c, r)[0]).collect();
         assert!(v[0].abs() < 0.01 && (v[999] - 0.5).abs() < 1e-3);
+    }
+
+    /// Programas entram, têm o próprio volume e saem, com ou sem o Corrosion.
+    #[test]
+    fn programas_entram_na_mistura() {
+        let (mut add, feeds) = RingBuffer::<Feed>::new(4);
+        let mut m = Mixer {
+            tap: None,
+            feeds,
+            apps: Vec::with_capacity(4),
+            sr: 48_000.0,
+            master: Arc::new(Master::new(0.0, 0.0)),
+            main: Reader::new(48_000.0, 48_000.0),
+            mic: None,
+            gain: 0.0,
+            mic_gain: 0.0,
+        };
+        let mut open = |db: f32| {
+            let (p, queue) = RingBuffer::<f32>::new(RING);
+            let ctl = Arc::new(crate::apps::FeedCtl::default());
+            ctl.gain_db.set(db);
+            assert!(add.push(Feed { queue, ctl }).is_ok());
+            p
+        };
+        let (mut a, mut b) = (open(0.0), Some(open(-20.0)));
+        let mut last = (0.0, 0.0);
+        for block in 0..400 {
+            if block == 200 {
+                b = None;
+            }
+            for _ in 0..480 {
+                let _ = (a.push(0.2), a.push(0.1));
+                if let Some(b) = b.as_mut() {
+                    let _ = (b.push(0.5), b.push(0.5));
+                }
+            }
+            m.render(480, |_, l, r| last = (l, r));
+            if block == 199 {
+                assert!((last.0 - 0.25).abs() < 1e-3 && (last.1 - 0.15).abs() < 1e-3, "{last:?}");
+            }
+        }
+        assert!((last.0 - 0.2).abs() < 1e-3 && (last.1 - 0.1).abs() < 1e-3, "{last:?}");
+        assert_eq!(m.apps.len(), 1);
     }
 
     #[test]

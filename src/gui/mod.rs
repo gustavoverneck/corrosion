@@ -10,6 +10,7 @@
 
 mod board;
 mod deck;
+mod device_ui;
 mod drums_ui;
 pub(crate) mod settings_ui;
 mod hiss_ui;
@@ -977,8 +978,8 @@ impl App {
                 ui.add_space(8.0);
                 if !crate::platform::ANDROID {
                     let live = self.send_out.live.is_some();
-                    if chip(ui, live || self.send_out.show, if live { tr("No ar") } else { tr("Transmitir") }, if live { SIGNAL() } else { PATINA() })
-                        .on_hover_text(tr("Mandar o som para chamadas e lives (Discord, Meet, Zoom, OBS)"))
+                    if chip(ui, live || self.send_out.show, if live { tr("No ar") } else { tr("Mixer") }, if live { SIGNAL() } else { PATINA() })
+                        .on_hover_text(tr("O volume de cada programa, no seu fone e na transmissão (chamadas e lives)"))
                         .clicked()
                     {
                         self.toggle_send_panel();
@@ -1068,7 +1069,7 @@ impl App {
     /// Faixa de controle, na ordem do sinal.
     fn ui_strip(&mut self, ui: &mut egui::Ui) {
         let narrow = ui.available_width() < 1300.0;
-        let meter_w = if narrow { 62.0 } else { 118.0 };
+        let meter_w = if narrow { 78.0 } else { 118.0 };
         ui.horizontal(|ui| {
             ui.set_min_height(56.0);
             let running = self.running.is_some();
@@ -1093,6 +1094,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 widgets::caption(ui, "Entrada");
                 widgets::led_meter(ui, self.meter_in, meter_w).on_hover_text(tr("Nível que chega da placa. Fique longe do vermelho."));
+                self.ui_input_pick(ui, meter_w);
             });
             let mut ig = self.view_gain().get();
             if widgets::knob(ui, egui::Id::new("m_in"), &IN_DEF, &mut ig, 30.0, PATINA()).changed() {
@@ -1138,6 +1140,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 widgets::caption(ui, "Saída");
                 widgets::led_meter(ui, self.meter_out, meter_w);
+                self.ui_output_pick(ui, meter_w);
             });
             let mut og = self.master.out_gain_db.get();
             if widgets::knob(ui, egui::Id::new("m_out"), &OUT_DEF, &mut og, 30.0, PATINA()).changed() {
@@ -1496,6 +1499,7 @@ impl eframe::App for App {
         self.ui_update_prompt(&ctx);
         self.handle_files(&ctx);
         self.sync_send();
+        self.sync_apps();
         self.sync_layer_levels();
         crate::platform::soft_keyboard(ctx.egui_wants_keyboard_input());
         if self.hiss_listening() {
@@ -1508,6 +1512,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_session();
+        self.close_mixer();
         let _ = self.settings.save();
         self.stop();
         // Espera as gravações terminarem de salvar (e converter), até 60 s.

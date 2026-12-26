@@ -193,18 +193,24 @@ O cartão **Gravação**, no painel de baixo, grava o que você está tocando (t
 
 Os arquivos vão para a pasta de gravações (em Música\Corrosion, por padrão), com o nome do instrumento e a data. A gravação é escrita por uma thread separada, sem pesar no áudio; durante a captura o arquivo é sempre WAV e, ao parar, é convertido para FLAC ou MP3 se for o caso. Se o programa fechar no meio, o WAV fica salvo.
 
-### Transmitir para chamadas e lives
+### Mixer e transmissão
 
-O botão **Transmitir**, no topo, manda o som do Corrosion também para uma segunda saída. Você continua ouvindo pela saída de sempre, com a mesma latência.
+O botão **Mixer**, no topo, tem duas misturas separadas:
 
-O Windows só aceita um dispositivo de áudio novo por meio de um driver assinado, então o Corrosion usa um **cabo virtual** já pronto:
+- **Você ouve**: o volume de cada programa no seu fone. É o mesmo volume do mixer do Windows, sem atraso.
+- **Transmissão**: o que vai para a chamada ou a live, com um volume próprio para cada programa. Nada entra sem você ligar em **Vai**.
 
-1. Instale o [VB-CABLE](https://vb-audio.com/Cable/) (gratuito, aceita doações) e reinicie o PC.
-2. No Corrosion, clique em **Transmitir**. O **CABLE Input** já aparece escolhido. Ligue **No ar**.
-3. No Discord, Meet, Zoom ou OBS, escolha **CABLE Output** como microfone.
-4. Desligue a supressão de ruído e o cancelamento de eco do app da chamada: eles tratam música como ruído e cortam o som.
+Para transmitir (Discord, Meet, Zoom, OBS, sites de transmissão):
 
-Como o app da chamada só aceita um microfone, escolha o seu em **Microfone da fala** para a voz ir junto com o instrumento. Ela vai só para a transmissão. O botão **Mudo** silencia o instrumento, não a fala.
+1. Instale o [VB-CABLE](https://vb-audio.com/Cable/), gratuito, e reinicie o PC. O Windows só aceita um dispositivo de áudio novo com driver, por isso o cabo é instalado à parte.
+2. Em **Mixer**, o **CABLE Input** já aparece escolhido. Ligue **Vai** nos programas que devem ir e depois **No ar**.
+3. No app da chamada, escolha **CABLE Output** como microfone. Não compartilhe o som do computador, senão vai tudo junto e em dobro. Desligue a supressão de ruído e o cancelamento de eco.
+
+Exemplo: música e jogo com **Vai** ligado, Discord desligado. Você ouve os três; a transmissão recebe só os dois primeiros.
+
+**Mudo** e volume na coluna **Você ouve** não mudam a transmissão, exceto na linha do Corrosion, onde valem para as duas. Se o app só aceita um microfone, escolha o seu em **Microfone da fala** para a voz ir junto. A transmissão funciona também com o áudio do Corrosion desligado.
+
+O controle por programa precisa do Windows 10 versão 2004 ou mais novo. As abas de um navegador contam como um programa só. Com o Corrosion em modo exclusivo ou ASIO, os outros programas podem ficar sem som na mesma placa.
 
 ### Atualizações
 

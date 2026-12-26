@@ -313,6 +313,35 @@ impl App {
         self.master.tuner_src.store(src, Ordering::Relaxed);
     }
 
+    /// Entrada do extra à vista, escolhida na faixa de controle.
+    pub(crate) fn ui_layer_pick(&mut self, ui: &mut egui::Ui, w: f32) {
+        let i = self.instrument;
+        let cur = self.settings.layers.get(i.slug()).cloned().unwrap_or_default();
+        let name = cur.device.unwrap_or_default();
+        let mut pick = None;
+        let opened = super::device_ui::picker(ui, &name, w, tr("Clique para trocar a entrada"), |ui| {
+            for (n, _) in &self.layers.inputs {
+                if ui.selectable_label(*n == name, n).clicked() && *n != name {
+                    pick = Some((n.clone(), 0));
+                }
+            }
+            let n = self.layers.inputs.iter().find(|(n, _)| *n == name).map_or(1, |x| x.1 as usize);
+            if let Some(k) = super::device_ui::channels(ui, n, cur.channel) {
+                pick = Some((name.clone(), k));
+            }
+        });
+        if opened {
+            self.layers.inputs = layers::list_inputs();
+        }
+        if let Some((n, k)) = pick {
+            let c = self.settings.layers.entry(i.slug().into()).or_default();
+            c.device = Some(n);
+            c.channel = k;
+            self.close_layer(i);
+            self.open_layer(i);
+        }
+    }
+
     pub(crate) fn toggle_layers_panel(&mut self) {
         self.open_panel(super::Panel::Layers);
         if self.layers.show {

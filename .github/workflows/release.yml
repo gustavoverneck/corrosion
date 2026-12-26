@@ -18,6 +18,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # O mixer precisa de som de verdade: instala uma placa virtual no Windows do CI,
+  # toca um tom em outro processo e mede o que chega na transmissão.
+  windows-audio:
+    name: Windows (captura por programa)
+    if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasapi
+      - uses: LABSN/sound-ci-helpers@v1
+      - name: Capturar outro processo
+        run: cargo test --release --lib volume_no_fone -- --ignored --nocapture
+
   windows:
     name: Windows (${{ matrix.variant }})
     runs-on: windows-latest
