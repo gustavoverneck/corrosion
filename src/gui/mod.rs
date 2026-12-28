@@ -80,6 +80,8 @@ pub(crate) enum Page {
 pub(crate) enum ToastAction {
     Reveal(PathBuf),
     UndoRemove(usize, SlotSpec),
+    /// Baixar o volume de saída tantos dB.
+    Lower(f32),
 }
 
 pub(crate) struct Toast {
@@ -115,6 +117,8 @@ pub struct App {
     pub(crate) meter_out: f32,
     pub(crate) cpu: f32,
     pub(crate) limiting: f32,
+    overload: crate::dsp::limiter::Overload,
+    polled: Instant,
     pub(crate) tuner: Tuner,
     pub(crate) show_tuner: bool,
     pub(crate) hiss: hiss_ui::HissState,
@@ -241,6 +245,8 @@ impl App {
             meter_out: -90.0,
             cpu: 0.0,
             limiting: 0.0,
+            overload: Default::default(),
+            polled: Instant::now(),
             tuner,
             show_tuner: false,
             hiss: Default::default(),
@@ -355,6 +361,11 @@ impl App {
     }
 
     // ------------------------------------------------------------ mensagens
+
+    fn lower_volume(&mut self, db: f32) {
+        let v = self.master.out_gain_db.get();
+        self.master.out_gain_db.set((v - db).max(-60.0));
+    }
 
     pub(crate) fn notify(&mut self, text: impl Into<String>, action: Option<ToastAction>) {
         // Sem gerenciador de arquivos para abrir (Android): o aviso fica só com o texto.
@@ -548,6 +559,13 @@ impl App {
         stats.cpu.set(0.0);
         self.limiting = -gain_to_db(stats.limit_gain.get().max(1e-6));
         stats.limit_gain.set(1.0);
+        let dt = self.polled.elapsed().as_secs_f32().min(0.2);
+        self.polled = Instant::now();
+        if let Some(db) = self.overload.feed(self.limiting, dt) {
+            if !self.toasts.iter().any(|t| matches!(t.action, Some(ToastAction::Lower(_)))) {
+                self.notify(trf("O som está passando {} dB do teto e o limitador o está achatando.", &[&format!("{db:.0}")]), Some(ToastAction::Lower(db)));
+            }
+        }
 
         self.poll_layers();
         self.poll_studio();
@@ -1174,7 +1192,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = if narrow { 11.0 } else { 18.0 };
             if let Some(r) = &self.running {
                 let cb = self.stats.callback_frames.load(Ordering::Relaxed);
-                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb)), tr("latência"), INK())
+                readout(ui, &format!("{:.1} ms", r.latency_ms(self.cfg.safety, cb) + if self.settings.limiter { crate::dsp::limiter::LOOK_MS } else { 0.0 }), tr("latência"), INK())
                     .on_hover_text(tr("Entrada + saída + margem. O conversor da placa soma 1 a 2 ms."));
                 let cpu_col = if self.cpu > 0.8 { SIGNAL() } else if self.cpu > 0.5 { BRASS() } else { INK() };
                 readout(ui, &format!("{:.0}%", self.cpu * 100.0), if narrow { "CPU" } else { tr("processamento") }, cpu_col)
@@ -1185,7 +1203,10 @@ impl App {
                     self.show_diag = true;
                 }
                 if self.limiting > 0.5 {
-                    readout(ui, &format!("−{:.0} dB", self.limiting), tr("limitador"), BRASS()).on_hover_text(tr("O limitador de proteção está segurando o volume. Baixe o volume de saída."));
+                    let r = readout(ui, &format!("−{:.0} dB", self.limiting), tr("limitador"), BRASS());
+                    if r.on_hover_text(tr("O limitador de proteção está segurando o volume. Clique para baixar o volume de saída.")).clicked() {
+                        self.lower_volume(self.limiting.ceil());
+                    }
                 }
             } else {
                 ui.label(RichText::new(tr("Áudio desligado")).color(INK_MUTED()));
@@ -1277,6 +1298,11 @@ impl App {
                                         act = Some(i);
                                     }
                                 }
+                                Some(ToastAction::Lower(db)) => {
+                                    if ui.button(trf("Baixar {} dB", &[&format!("{db:.0}")])).clicked() {
+                                        act = Some(i);
+                                    }
+                                }
                                 None => {}
                             }
                             let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
@@ -1294,6 +1320,7 @@ impl App {
             match t.action {
                 Some(ToastAction::Reveal(p)) => reveal(&p),
                 Some(ToastAction::UndoRemove(idx, spec)) => self.insert_slot(idx, spec),
+                Some(ToastAction::Lower(db)) => self.lower_volume(db),
                 None => {}
             }
         } else if let Some(i) = close {

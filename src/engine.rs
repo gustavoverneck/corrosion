@@ -8,6 +8,7 @@
 //! - Blocos removidos voltam para a interface por outra fila, para serem
 //!   liberados fora da thread de áudio.
 
+use crate::dsp::limiter::{Limiter, CEIL};
 use crate::keyfind::{KEY, NO_SOURCE};
 use crate::dsp::{Processor, Smoothed};
 use crate::params::{db_to_gain, AtomicF32, SlotShared};
@@ -233,8 +234,9 @@ struct Engine {
     r: Vec<f32>,
     in_g: Smoothed,
     out_g: [Smoothed; 2],
-    lim: f32,
-    lim_rel: f32,
+    lim: Limiter,
+    /// O mesmo para o arquivo "só o instrumento", que não passa pelo de cima.
+    rec_lim: Limiter,
     rhythm: crate::rhythm::Rhythm,
     /// Fila da transmissão e o instrumento antes do ritmo e do looper.
     tap: Producer<f32>,
@@ -380,6 +382,8 @@ impl Engine {
         if recording {
             self.rec_wet[0][..n].copy_from_slice(l);
             self.rec_wet[1][..n].copy_from_slice(r);
+            let [a, b] = &mut self.rec_wet;
+            self.rec_lim.process(&mut a[..n], &mut b[..n]);
         }
         // Looper (grava a guitarra já com efeitos), bateria e metrônomo.
         let sending = self.master.send.on.load(Ordering::Acquire);
@@ -398,28 +402,11 @@ impl Engine {
         let mut peak_out = 0.0f32;
         let mut min_g = 1.0f32;
         if self.master.limiter.load(Ordering::Relaxed) {
-            const CEIL: f32 = 0.891;
-            for i in 0..n {
-                let pk = l[i].abs().max(r[i].abs());
-                let need = if pk > CEIL { CEIL / pk } else { 1.0 };
-                self.lim = if need < self.lim { need } else { need + (self.lim - need) * self.lim_rel };
-                min_g = min_g.min(self.lim);
-                l[i] = (l[i] * self.lim).clamp(-1.0, 1.0);
-                r[i] = (r[i] * self.lim).clamp(-1.0, 1.0);
-                peak_out = peak_out.max(l[i].abs()).max(r[i].abs());
-            }
-        } else {
-            for i in 0..n {
-                l[i] = l[i].clamp(-1.0, 1.0);
-                r[i] = r[i].clamp(-1.0, 1.0);
-                peak_out = peak_out.max(l[i].abs()).max(r[i].abs());
-            }
+            min_g = self.lim.process(l, r);
         }
-        // Higieniza NaN (plugin com defeito não pode estourar a placa).
-        if !peak_out.is_finite() {
-            l.fill(0.0);
-            r.fill(0.0);
-            peak_out = 0.0;
+        for v in l.iter_mut().chain(r.iter_mut()) {
+            *v = if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+            peak_out = peak_out.max(v.abs());
         }
         if sending {
             let (a, b) = if send_all {
@@ -697,8 +684,8 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         r: vec![0.0; MAX_BLOCK],
         in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
         out_g: [Smoothed::new(0.0); 2],
-        lim: 1.0,
-        lim_rel: crate::dsp::time_coef(80.0, sr as f32),
+        lim: Limiter::new(sr as f32, CEIL),
+        rec_lim: Limiter::new(sr as f32, 0.99),
         rhythm: crate::rhythm::Rhythm::new(sr as f32, master.rhythm.clone()),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
@@ -1086,8 +1073,8 @@ fn offline_engine(slots: Vec<Slot>, master: Arc<Master>) -> Engine {
         r: vec![0.0; MAX_BLOCK],
         in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
         out_g: [Smoothed::new(db_to_gain(master.out_gain_db.get())); 2],
-        lim: 1.0,
-        lim_rel: 0.999,
+        lim: Limiter::new(48000.0, CEIL),
+        rec_lim: Limiter::new(48000.0, 0.99),
         rhythm: crate::rhythm::Rhythm::new(48000.0, master.rhythm.clone()),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
@@ -1135,6 +1122,8 @@ mod tests {
     fn direct_sound_bypasses_the_whole_chain() {
         let input: Vec<f32> = (0..9600).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect();
         let master = Arc::new(Master::new(0.0, 0.0));
+        // Sem ele, para as amostras ficarem alinhadas.
+        master.limiter.store(false, Ordering::Relaxed);
         let (wet, _, _) = render_offline(chain_plus_12db(), &input, master.clone());
         master.bypass_all.store(true, Ordering::Relaxed);
         let (dry, dry_r, _) = render_offline(chain_plus_12db(), &input, master);

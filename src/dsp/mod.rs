@@ -6,6 +6,7 @@ pub mod biquad;
 pub mod convolver;
 pub mod denoise;
 pub mod effects;
+pub mod limiter;
 pub mod pitch;
 pub mod resample;
 pub mod vocal;
