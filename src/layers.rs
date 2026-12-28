@@ -75,21 +75,65 @@ struct Arrival {
     racy: bool,
 }
 
-/// Cadeia de pedais com o crossfade do som direto.
+/// Cadeia de pedais com o crossfade do som direto e por pedal (evita estalo no footswitch).
 pub(crate) struct Chain {
     pub slots: Vec<Slot>,
+    slot_mix: Vec<f32>,
     dry: [Vec<f32>; 2],
+    slot_dry: [Vec<f32>; 2],
     /// 0 = com efeitos, 1 = som direto (anda em rampa de ~12 ms).
     mix: f32,
     step: f32,
+    slot_step: f32,
 }
 
 impl Chain {
     pub fn new(slots: Vec<Slot>, sr: f32) -> Self {
         // Folga para inserir pedais sem alocar na thread de áudio.
-        let mut v = Vec::with_capacity(128.max(slots.len()));
-        v.extend(slots);
-        Self { slots: v, dry: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]], mix: 0.0, step: 1.0 / (0.012 * sr) }
+        let cap = 128.max(slots.len());
+        let mut v = Vec::with_capacity(cap);
+        let mut sm = Vec::with_capacity(cap);
+        for s in slots {
+            sm.push(if s.shared.bypassed() { 0.0 } else { 1.0 });
+            v.push(s);
+        }
+        Self {
+            slots: v,
+            slot_mix: sm,
+            dry: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+            slot_dry: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+            mix: 0.0,
+            step: 1.0 / (0.012 * sr),
+            slot_step: 1.0 / (0.005 * sr),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    pub fn insert(&mut self, i: usize, s: Slot) {
+        let m = if s.shared.bypassed() { 0.0 } else { 1.0 };
+        self.slots.insert(i, s);
+        self.slot_mix.insert(i, m);
+    }
+
+    pub fn remove(&mut self, i: usize) -> Slot {
+        self.slot_mix.remove(i);
+        self.slots.remove(i)
+    }
+
+    pub fn move_slot(&mut self, from: usize, to: usize) {
+        let s = self.slots.remove(from);
+        let m = self.slot_mix.remove(from);
+        self.slots.insert(to, s);
+        self.slot_mix.insert(to, m);
     }
 
     /// Ao final `l` e `r` estão sempre em estéreo.
@@ -108,9 +152,34 @@ impl Chain {
             self.dry[0][..n].copy_from_slice(l);
             self.dry[1][..n].copy_from_slice(if stereo { &*r } else { &*l });
         }
-        for slot in self.slots.iter_mut() {
-            if !slot.shared.bypassed() {
+        for (slot, smix) in self.slots.iter_mut().zip(self.slot_mix.iter_mut()) {
+            let active = !slot.shared.bypassed();
+            if !active && *smix <= 0.0 {
+                continue;
+            }
+            if active && *smix >= 1.0 {
                 slot.proc.process(l, r, &mut stereo);
+                continue;
+            }
+            // Transição suave (~5 ms) ao ligar/desligar um pedal individual.
+            self.slot_dry[0][..n].copy_from_slice(l);
+            let was_stereo = stereo;
+            if was_stereo {
+                self.slot_dry[1][..n].copy_from_slice(r);
+            }
+            slot.proc.process(l, r, &mut stereo);
+            if stereo && !was_stereo {
+                let [a, b] = &mut self.slot_dry;
+                b[..n].copy_from_slice(&a[..n]);
+            }
+            let target = if active { 1.0 } else { 0.0 };
+            for i in 0..n {
+                *smix = if target > *smix { (*smix + self.slot_step).min(target) } else { (*smix - self.slot_step).max(target) };
+                let m = *smix;
+                l[i] = self.slot_dry[0][i] * (1.0 - m) + l[i] * m;
+                if stereo {
+                    r[i] = self.slot_dry[1][i] * (1.0 - m) + r[i] * m;
+                }
             }
         }
         if !stereo {

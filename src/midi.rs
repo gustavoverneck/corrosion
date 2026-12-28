@@ -3,7 +3,75 @@
 
 use crate::drumkit::{DrumShared, MidiEv};
 use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use std::sync::mpsc;
 use std::sync::Arc;
+
+/// Ação controlável por uma pedaleira ou controlador MIDI (CC, Note On ou Program Change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MidiAction {
+    ToggleSlot(usize),
+    Scene(usize),
+    LooperMain,
+    LooperStop,
+    LooperUndo,
+    BypassAll,
+    Mute,
+    Record,
+    RhythmToggle,
+    TapTempo,
+}
+
+/// Mapeamento de uma mensagem MIDI para uma ação do Corrosion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MidiBinding {
+    /// Tipo da mensagem: `0xB0` (CC), `0x90` (Note On) ou `0xC0` (Program Change).
+    pub kind: u8,
+    /// Canal MIDI (0..15).
+    pub channel: u8,
+    /// Número do CC, da nota ou do programa.
+    pub number: u8,
+    pub action: MidiAction,
+}
+
+impl MidiBinding {
+    /// Extrai um gatilho válido (CC >= 64, Note On com velocidade > 0 ou Program Change).
+    pub fn from_event(ev: MidiEv, action: MidiAction) -> Option<Self> {
+        let kind = ev.0[0] & 0xF0;
+        let channel = ev.0[0] & 0x0F;
+        let number = ev.0[1];
+        let val = ev.0[2];
+        match kind {
+            0xB0 if val >= 64 => Some(Self { kind, channel, number, action }),
+            0x90 if val > 0 => Some(Self { kind, channel, number, action }),
+            0xC0 => Some(Self { kind, channel, number, action }),
+            _ => None,
+        }
+    }
+
+    pub fn matches(&self, ev: MidiEv) -> bool {
+        let kind = ev.0[0] & 0xF0;
+        let ch = ev.0[0] & 0x0F;
+        if kind != self.kind || ch != self.channel || ev.0[1] != self.number {
+            return false;
+        }
+        match kind {
+            0xB0 => ev.0[2] >= 64,
+            0x90 => ev.0[2] > 0,
+            0xC0 => true,
+            _ => false,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        let ch = self.channel + 1;
+        match self.kind {
+            0xB0 => format!("CC {} (ch {ch})", self.number),
+            0xC0 => format!("PC {} (ch {ch})", self.number),
+            _ => format!("{} (ch {ch})", note_label(self.number)),
+        }
+    }
+}
 
 /// Nomes das portas MIDI de entrada disponíveis.
 #[cfg(not(target_os = "android"))]
@@ -16,6 +84,7 @@ pub fn ports() -> Vec<String> {
 #[cfg(not(target_os = "android"))]
 pub struct MidiConn {
     pub name: String,
+    pub rx: mpsc::Receiver<MidiEv>,
     _conn: midir::MidiInputConnection<()>,
 }
 
@@ -23,6 +92,7 @@ pub struct MidiConn {
 #[cfg(target_os = "android")]
 pub struct MidiConn {
     pub name: String,
+    pub rx: mpsc::Receiver<MidiEv>,
 }
 
 #[cfg(target_os = "android")]
@@ -45,6 +115,7 @@ pub fn connect(name: &str, shared: Arc<DrumShared>) -> Result<MidiConn> {
         .into_iter()
         .find(|p| input.port_name(p).map(|n| n == name).unwrap_or(false))
         .ok_or_else(|| anyhow!("a porta MIDI \"{name}\" não foi encontrada (desconectada?)"))?;
+    let (tx, rx) = mpsc::channel();
     let conn = input
         .connect(
             &port,
@@ -52,12 +123,13 @@ pub fn connect(name: &str, shared: Arc<DrumShared>) -> Result<MidiConn> {
             move |_t, msg, _| {
                 if let Some(ev) = parse(msg) {
                     shared.send_midi(ev);
+                    let _ = tx.send(ev);
                 }
             },
             (),
         )
         .map_err(|e| anyhow!("não consegui abrir a porta MIDI: {e}"))?;
-    Ok(MidiConn { name: name.to_string(), _conn: conn })
+    Ok(MidiConn { name: name.to_string(), rx, _conn: conn })
 }
 
 /// Só mensagens de canal (nota, controle, aftertouch); "nota com força 0" vira nota desligada.

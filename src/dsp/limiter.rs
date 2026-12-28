@@ -44,6 +44,24 @@ impl Limiter {
         }
     }
 
+    /// Atraso do limitador em amostras (para alinhar gravação direta e processada).
+    pub fn latency(&self) -> usize {
+        self.delay.len()
+    }
+
+    /// Zera o buffer e o estado de ganho (ao começar uma nova gravação).
+    pub fn reset(&mut self) {
+        self.delay.fill([0.0; 2]);
+        for (buf, sum) in self.avg.iter_mut().zip(self.sum.iter_mut()) {
+            buf.fill(1.0);
+            *sum = buf.len() as f64;
+        }
+        self.i = 0;
+        self.k = 0;
+        self.g = 1.0;
+        self.hold = 0;
+    }
+
     /// Devolve o par de amostras limitado e o ganho aplicado.
     #[inline]
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32, f32) {

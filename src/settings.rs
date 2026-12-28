@@ -115,6 +115,8 @@ pub struct Settings {
     pub last_update_check: u64,
     /// Entrada MIDI usada da última vez (bateria eletrônica, teclado...).
     pub midi_port: Option<String>,
+    /// Mapeamentos MIDI (MIDI Learn) para pedais, cenas, looper e atalhos.
+    pub midi_bindings: Vec<crate::midi::MidiBinding>,
 }
 
 impl Default for Settings {
@@ -147,6 +149,7 @@ impl Default for Settings {
             skip_version: None,
             last_update_check: 0,
             midi_port: None,
+            midi_bindings: Vec::new(),
         }
     }
 }
