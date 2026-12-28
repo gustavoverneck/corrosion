@@ -39,6 +39,7 @@ pub enum Cmd {
     ResetAll,
     AddLayer(Box<crate::layers::Layer>),
     RemoveLayer(u8),
+    SetBacking(Option<Arc<crate::backing::BackingTrack>>),
 }
 
 /// O que a thread de áudio devolve para ser solto na thread da interface.
@@ -46,11 +47,13 @@ pub enum Cmd {
 pub enum Garbage {
     Slot(Slot),
     Layer(Box<crate::layers::Layer>),
+    Backing(Arc<crate::backing::BackingTrack>),
 }
 
 /// Controles globais (lidos pela thread de áudio).
 pub struct Master {
     pub rhythm: Arc<crate::rhythm::RhythmCtl>,
+    pub backing: Arc<crate::backing::BackingCtl>,
     pub in_gain_db: AtomicF32,
     pub out_gain_db: AtomicF32,
     pub mute: AtomicBool,
@@ -116,6 +119,7 @@ impl Master {
     pub fn new(in_db: f32, out_db: f32) -> Self {
         Self {
             rhythm: Arc::new(crate::rhythm::RhythmCtl::default()),
+            backing: Arc::new(crate::backing::BackingCtl::default()),
             in_gain_db: AtomicF32::new(in_db),
             out_gain_db: AtomicF32::new(out_db),
             mute: AtomicBool::new(false),
@@ -234,10 +238,12 @@ struct Engine {
     r: Vec<f32>,
     in_g: Smoothed,
     out_g: [Smoothed; 2],
+    mute_g: [Smoothed; 2],
     lim: Limiter,
     /// O mesmo para o arquivo "só o instrumento", que não passa pelo de cima.
     rec_lim: Limiter,
     rhythm: crate::rhythm::Rhythm,
+    backing: crate::backing::BackingPlayer,
     /// Fila da transmissão e o instrumento antes do ritmo e do looper.
     tap: Producer<f32>,
     tap_solo: [Vec<f32>; 2],
@@ -246,6 +252,10 @@ struct Engine {
     /// Cópias para a gravação: sinal cru da placa e instrumento com efeitos.
     rec_raw: Vec<f32>,
     rec_wet: [Vec<f32>; 2],
+    /// Atraso de 0,5 ms no sinal direto (DI) para alinhar em fase com `rec_lim`.
+    rec_raw_dl: Vec<f32>,
+    rec_raw_pos: usize,
+    was_recording: bool,
     /// Canais extras da entrada (bateria microfonada); o primeiro canal fica em `l`.
     multi: Vec<Vec<f32>>,
     kit: crate::drumkit::KitPlayer,
@@ -256,11 +266,11 @@ struct Engine {
 }
 
 impl Engine {
-    fn chain_of(&mut self, t: u8) -> Option<&mut Vec<Slot>> {
+    fn chain_of(&mut self, t: u8) -> Option<&mut crate::layers::Chain> {
         if t == 0 {
-            return Some(&mut self.chain.slots);
+            return Some(&mut self.chain);
         }
-        self.layers.iter_mut().find(|y| y.id == t && !y.closing).map(|y| &mut y.chain.slots)
+        self.layers.iter_mut().find(|y| y.id == t && !y.closing).map(|y| &mut y.chain)
     }
 
     fn apply_cmds(&mut self) {
@@ -270,20 +280,19 @@ impl Engine {
             match cmd {
                 Cmd::Insert(t, i, s) => match self.chain_of(t) {
                     // A capacidade foi reservada antes: não realoca.
-                    Some(c) => c.insert(i.min(c.len()), s),
+                    Some(c) => c.insert(i.min(c.slots.len()), s),
                     None => drop(self.garbage.push(Garbage::Slot(s))),
                 },
                 Cmd::Remove(t, i) => {
-                    let s = self.chain_of(t).filter(|c| i < c.len()).map(|c| c.remove(i));
+                    let s = self.chain_of(t).filter(|c| i < c.slots.len()).map(|c| c.remove(i));
                     if let Some(s) = s {
                         let _ = self.garbage.push(Garbage::Slot(s));
                     }
                 }
                 Cmd::Move(t, from, to) => {
                     if let Some(c) = self.chain_of(t) {
-                        if from < c.len() && to < c.len() {
-                            let s = c.remove(from);
-                            c.insert(to, s);
+                        if from < c.slots.len() && to < c.slots.len() {
+                            c.move_slot(from, to);
                         }
                     }
                 }
@@ -301,6 +310,11 @@ impl Engine {
                     }
                 }
                 Cmd::RemoveLayer(id) => self.layers.iter_mut().filter(|y| y.id == id).for_each(|y| y.closing = true),
+                Cmd::SetBacking(tr) => {
+                    if let Some(old) = self.backing.set_track(tr) {
+                        let _ = self.garbage.push(Garbage::Backing(old));
+                    }
+                }
             }
         }
     }
@@ -309,8 +323,25 @@ impl Engine {
     fn process_chunk(&mut self, n: usize) {
         let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
         let recording = self.master.recording.load(Ordering::Acquire);
+        if recording && !self.was_recording {
+            // Nova gravação: zera o limitador de gravação e a linha de alinhamento do DI.
+            self.rec_lim.reset();
+            self.rec_raw_dl.fill(0.0);
+            self.rec_raw_pos = 0;
+        }
+        self.was_recording = recording;
         if recording {
-            self.rec_raw[..n].copy_from_slice(l);
+            let dl_len = self.rec_raw_dl.len();
+            if dl_len > 0 {
+                for i in 0..n {
+                    let out = self.rec_raw_dl[self.rec_raw_pos];
+                    self.rec_raw_dl[self.rec_raw_pos] = l[i];
+                    self.rec_raw_pos = (self.rec_raw_pos + 1) % dl_len;
+                    self.rec_raw[i] = out;
+                }
+            } else {
+                self.rec_raw[..n].copy_from_slice(l);
+            }
         }
         let mut peak_in = 0.0f32;
         for &x in l.iter() {
@@ -393,8 +424,10 @@ impl Engine {
             self.tap_solo[1][..n].copy_from_slice(r);
         }
         self.rhythm.process(l, r);
+        let bt_key = if KEY.active.load(Ordering::Relaxed) && key_src == NO_SOURCE { Some(&mut self.key_tap) } else { None };
+        self.backing.process(l, r, bt_key);
 
-        let out = if self.master.mute.load(Ordering::Relaxed) { 0.0 } else { db_to_gain(self.master.out_gain_db.get()) };
+        let out = db_to_gain(self.master.out_gain_db.get());
         self.out_g[0].apply(l, out);
         self.out_g[1].apply(r, out);
 
@@ -406,7 +439,6 @@ impl Engine {
         }
         for v in l.iter_mut().chain(r.iter_mut()) {
             *v = if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
-            peak_out = peak_out.max(v.abs());
         }
         if sending {
             let (a, b) = if send_all {
@@ -423,6 +455,13 @@ impl Engine {
                 let _ = self.tap.push(a[i]);
                 let _ = self.tap.push(b[i]);
             }
+        }
+        // Mudo de monitoração: cala só o seu fone, sem cortar a transmissão.
+        let mon = if self.master.mute.load(Ordering::Relaxed) { 0.0 } else { 1.0 };
+        self.mute_g[0].apply(l, mon);
+        self.mute_g[1].apply(r, mon);
+        for v in l.iter().chain(r.iter()) {
+            peak_out = peak_out.max(v.abs());
         }
         if recording {
             let need = n * (crate::recorder::FRAME + self.multi.len());
@@ -684,15 +723,20 @@ pub fn start(cfg: &DeviceConfig, sr: u32, slots: Vec<Slot>, master: Arc<Master>,
         r: vec![0.0; MAX_BLOCK],
         in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
         out_g: [Smoothed::new(0.0); 2],
+        mute_g: [Smoothed::new(1.0); 2],
         lim: Limiter::new(sr as f32, CEIL),
         rec_lim: Limiter::new(sr as f32, 0.99),
         rhythm: crate::rhythm::Rhythm::new(sr as f32, master.rhythm.clone()),
+        backing: crate::backing::BackingPlayer::new(master.backing.clone()),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         tap_g: [Smoothed::new(0.0); 2],
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        rec_raw_dl: vec![0.0; Limiter::new(sr as f32, 0.99).latency()],
+        rec_raw_pos: 0,
+        was_recording: false,
         multi: (1..k).map(|_| vec![0.0; MAX_BLOCK]).collect(),
         kit: crate::drumkit::KitPlayer::new(sr as f32, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(sr as f32, master.drums.clone()),
@@ -1073,15 +1117,20 @@ fn offline_engine(slots: Vec<Slot>, master: Arc<Master>) -> Engine {
         r: vec![0.0; MAX_BLOCK],
         in_g: Smoothed::new(db_to_gain(master.in_gain_db.get())),
         out_g: [Smoothed::new(db_to_gain(master.out_gain_db.get())); 2],
+        mute_g: [Smoothed::new(1.0); 2],
         lim: Limiter::new(48000.0, CEIL),
         rec_lim: Limiter::new(48000.0, 0.99),
         rhythm: crate::rhythm::Rhythm::new(48000.0, master.rhythm.clone()),
+        backing: crate::backing::BackingPlayer::new(master.backing.clone()),
         tap: tap_prod,
         tap_solo: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
         tap_g: [Smoothed::new(0.0); 2],
         rec: rec_prod,
         rec_raw: vec![0.0; MAX_BLOCK],
         rec_wet: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
+        rec_raw_dl: vec![0.0; Limiter::new(48000.0, 0.99).latency()],
+        rec_raw_pos: 0,
+        was_recording: false,
         multi: Vec::new(),
         kit: crate::drumkit::KitPlayer::new(48000.0, master.drums.clone(), kit_cons, midi_cons),
         mics: crate::drumkit::MicMixer::new(48000.0, master.drums.clone()),

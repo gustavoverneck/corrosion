@@ -91,6 +91,13 @@ pub(crate) struct Toast {
     born: Instant,
 }
 
+pub(crate) struct RecCountdown {
+    pub beats_left: u32,
+    pub last_beat: u32,
+    pub was_running: bool,
+    pub was_metro: bool,
+}
+
 pub struct App {
     pub(crate) settings: Settings,
     saved_settings: Settings,
@@ -176,6 +183,15 @@ pub struct App {
     browser: Option<files::Browser>,
     /// Tema já aplicado ao egui (muda quando o das configurações muda).
     applied_theme: String,
+    /// Cena (snapshot) ativa no preset atual (0..3).
+    pub(crate) active_scene: Option<usize>,
+    /// Ação aguardando mensagem MIDI no modo "Aprender MIDI".
+    pub(crate) midi_learn: Option<crate::midi::MidiAction>,
+    /// Contagem regressiva de 1 compasso antes de iniciar a gravação.
+    pub(crate) rec_countdown: Option<RecCountdown>,
+    /// Faixa de acompanhamento (backing track) carregada.
+    pub(crate) backing_track: Option<Arc<crate::backing::BackingTrack>>,
+    pub(crate) backing_path: Option<PathBuf>,
 }
 
 impl App {
@@ -241,6 +257,11 @@ impl App {
             file_req: None,
             browser: None,
             applied_theme: String::new(),
+            active_scene: None,
+            midi_learn: None,
+            rec_countdown: None,
+            backing_track: None,
+            backing_path: None,
             meter_in: -90.0,
             meter_out: -90.0,
             cpu: 0.0,
@@ -508,6 +529,21 @@ impl App {
         self.insert_slot(idx, spec);
     }
 
+    pub(crate) fn replace_slot(&mut self, i: usize, spec: SlotSpec) {
+        if i >= self.slots.len() {
+            return;
+        }
+        if self.slots[i].loaded {
+            let ei = self.engine_index(i);
+            self.send(Cmd::Remove(self.view_target(), ei));
+        }
+        let mut old = self.slots.remove(i);
+        if let Some(v) = old.vst.take() {
+            self.graveyard.push(v.control);
+        }
+        self.insert_slot(i, spec);
+    }
+
     pub(crate) fn remove_slot(&mut self, i: usize) {
         if self.slots[i].loaded {
             let ei = self.engine_index(i);
@@ -569,6 +605,8 @@ impl App {
 
         self.poll_layers();
         self.poll_studio();
+        self.poll_midi_ctl();
+        self.poll_countdown();
         self.sync_key();
         let mut freed = false;
         if let Some(r) = self.running.as_mut() {
@@ -665,6 +703,7 @@ impl App {
             } else {
                 None
             },
+            cenas: base.cenas.clone(),
         }
     }
 
@@ -847,7 +886,37 @@ impl App {
         let spec = |kind| SlotSpec { kind, desligado: false, valores: vec![] };
         match purpose {
             Purpose::AddNam => self.add_slot(spec(SlotKind::Nam { arquivo: p })),
-            Purpose::AddIr => self.add_slot(spec(SlotKind::Ir { arquivo: p })),
+            Purpose::AddIr => self.add_slot(spec(SlotKind::Ir { arquivo: p, arquivo2: None })),
+            Purpose::AddIr2(idx) => {
+                if let Some(slot) = self.slots.get_mut(idx) {
+                    slot.sync_spec();
+                    let mut sp = slot.spec.clone();
+                    if let SlotKind::Ir { arquivo2, .. } = &mut sp.kind {
+                        *arquivo2 = Some(p);
+                    }
+                    self.replace_slot(idx, sp);
+                }
+            }
+            Purpose::ExportBundle => {
+                let pr = self.current_preset();
+                match pr.export_bundle(&p) {
+                    Ok(()) => self.notify(trf("Pacote exportado: {}", &[&p.file_name().unwrap_or_default().to_string_lossy()]), Some(ToastAction::Reveal(p))),
+                    Err(e) => self.fail(format!("{e:#}")),
+                }
+            }
+            Purpose::ImportBundle => {
+                let dest = self.settings.folders.presets.clone();
+                match Preset::import_bundle(&p, &dest) {
+                    Ok((pr, path)) => {
+                        let name = pr.nome.clone();
+                        self.settings.push_recent(path.clone());
+                        self.load_preset(pr, Some(path));
+                        self.notify(trf("Pacote importado: {}", &[&name]), None);
+                    }
+                    Err(e) => self.fail(format!("{e:#}")),
+                }
+            }
+            Purpose::OpenBackingTrack => self.load_backing_track(p),
             Purpose::AddVst => self.add_slot(spec(SlotKind::Vst3 { arquivo: p, parametros: vec![] })),
             Purpose::OpenPreset => self.open_path(p),
             Purpose::SavePreset => self.save_to(p),
@@ -899,9 +968,167 @@ impl App {
         }
     }
 
+    pub(crate) fn load_backing_track(&mut self, path: PathBuf) {
+        let sr = self.running.as_ref().map(|r| r.sample_rate as f32).unwrap_or(self.cfg.sample_rate as f32);
+        match crate::backing::BackingTrack::load(&path, sr) {
+            Ok(tr) => {
+                let name = tr.name.clone();
+                let arc = Arc::new(tr);
+                self.backing_path = Some(path);
+                self.backing_track = Some(arc.clone());
+                self.send(Cmd::SetBacking(Some(arc)));
+                self.notify(trf("Faixa carregada: {}", &[&name]), None);
+            }
+            Err(e) => self.fail(format!("{e:#}")),
+        }
+    }
+
+    pub(crate) fn clear_backing_track(&mut self) {
+        self.backing_track = None;
+        self.backing_path = None;
+        self.send(Cmd::SetBacking(None));
+    }
+
+    // ------------------------------------------------------------ cenas e MIDI
+
+    pub(crate) fn save_scene(&mut self, idx: usize) {
+        while self.preset.cenas.len() <= idx {
+            let n = self.preset.cenas.len() + 1;
+            self.preset.cenas.push(crate::chain::Scene { nome: format!("{n}"), estados: Vec::new() });
+        }
+        let estados: Vec<(bool, Vec<f32>)> = self.slots.iter().map(|s| (s.shared.bypassed(), s.shared.values())).collect();
+        self.preset.cenas[idx].estados = estados;
+        self.active_scene = Some(idx);
+        self.dirty = true;
+        self.notify(trf("Cena {} salva.", &[&(idx + 1)]), None);
+    }
+
+    pub(crate) fn apply_scene(&mut self, idx: usize) {
+        let Some(scene) = self.preset.cenas.get(idx) else { return };
+        if scene.estados.is_empty() {
+            return;
+        }
+        // Troca instantânea só por atômicos (com o crossfade suave de 5 ms por pedal).
+        for (slot, (bypassed, vals)) in self.slots.iter().zip(scene.estados.iter()) {
+            slot.shared.bypass.store(*bypassed, Ordering::Relaxed);
+            for (p, &v) in slot.shared.params.iter().zip(vals.iter()) {
+                p.set(v);
+            }
+        }
+        self.active_scene = Some(idx);
+    }
+
+    fn run_midi_action(&mut self, act: crate::midi::MidiAction) {
+        use crate::midi::MidiAction::*;
+        match act {
+            ToggleSlot(i) => {
+                if let Some(s) = self.slots.get(i) {
+                    let b = !s.shared.bypassed();
+                    s.shared.bypass.store(b, Ordering::Relaxed);
+                }
+            }
+            Scene(i) => self.apply_scene(i),
+            LooperMain => {
+                if self.running.is_some() {
+                    self.master.rhythm.loop_cmd.store(crate::rhythm::CMD_MAIN, Ordering::Relaxed);
+                }
+            }
+            LooperStop => {
+                if self.running.is_some() {
+                    self.master.rhythm.loop_cmd.store(crate::rhythm::CMD_STOP, Ordering::Relaxed);
+                }
+            }
+            LooperUndo => {
+                if self.running.is_some() {
+                    self.master.rhythm.loop_cmd.store(crate::rhythm::CMD_UNDO, Ordering::Relaxed);
+                }
+            }
+            BypassAll => {
+                let b = &self.master.bypass_all;
+                b.store(!b.load(Ordering::Relaxed), Ordering::Relaxed);
+            }
+            Mute => {
+                let m = &self.master.mute;
+                m.store(!m.load(Ordering::Relaxed), Ordering::Relaxed);
+            }
+            Record => self.toggle_recording(),
+            RhythmToggle => {
+                if self.running.is_some() {
+                    let r = &self.master.rhythm.running;
+                    r.store(!r.load(Ordering::Relaxed), Ordering::Relaxed);
+                }
+            }
+            TapTempo => self.tap_tempo(),
+        }
+    }
+
+    fn poll_midi_ctl(&mut self) {
+        let mut evs = Vec::new();
+        if let Some(conn) = &self.midi_conn {
+            while let Ok(ev) = conn.rx.try_recv() {
+                evs.push(ev);
+            }
+        }
+        for ev in evs {
+            if let Some(act) = self.midi_learn {
+                if let Some(bind) = crate::midi::MidiBinding::from_event(ev, act) {
+                    let lbl = bind.label();
+                    self.settings.midi_bindings.retain(|b| b.action != act);
+                    self.settings.midi_bindings.push(bind);
+                    self.midi_learn = None;
+                    self.notify(trf("MIDI aprendido: {}", &[&lbl]), None);
+                }
+                continue;
+            }
+            let actions: Vec<_> = self.settings.midi_bindings.iter().filter(|b| b.matches(ev)).map(|b| b.action).collect();
+            for act in actions {
+                self.run_midi_action(act);
+            }
+        }
+    }
+
+    fn poll_countdown(&mut self) {
+        let Some(mut cd) = self.rec_countdown.take() else { return };
+        if self.running.is_none() {
+            return;
+        }
+        let rc = &self.master.rhythm;
+        let beat = rc.beat.load(Ordering::Relaxed);
+        if beat != cd.last_beat {
+            cd.last_beat = beat;
+            if cd.beats_left > 1 {
+                cd.beats_left -= 1;
+                self.rec_countdown = Some(cd);
+            } else {
+                // Fim da contagem: restaura estado do metrônomo se não estava ligado e inicia gravação.
+                if !cd.was_running && !self.settings.recording.start_rhythm {
+                    rc.running.store(false, Ordering::Relaxed);
+                }
+                if !cd.was_metro {
+                    rc.metro_on.store(false, Ordering::Relaxed);
+                }
+                self.start_recording_now();
+            }
+        } else {
+            self.rec_countdown = Some(cd);
+        }
+    }
+
     // ------------------------------------------------------------ gravação
 
     pub(crate) fn toggle_recording(&mut self) {
+        if self.rec_countdown.is_some() {
+            if let Some(cd) = self.rec_countdown.take() {
+                let rc = &self.master.rhythm;
+                if !cd.was_running {
+                    rc.running.store(false, Ordering::Relaxed);
+                }
+                if !cd.was_metro {
+                    rc.metro_on.store(false, Ordering::Relaxed);
+                }
+            }
+            return;
+        }
         let Some(rec) = self.recorder() else {
             self.fail(tr("Ligue o áudio para gravar."));
             return;
@@ -914,6 +1141,25 @@ impl App {
             self.notify(tr("Aguarde: a gravação anterior ainda está sendo convertida."), None);
             return;
         }
+        if self.settings.recording.count_in {
+            let rc = &self.master.rhythm;
+            let was_running = rc.running.load(Ordering::Relaxed);
+            let was_metro = rc.metro_on.load(Ordering::Relaxed);
+            let beats = rc.beats_in_bar.load(Ordering::Relaxed).clamp(2, 8);
+            rc.metro_on.store(true, Ordering::Relaxed);
+            rc.running.store(true, Ordering::Relaxed);
+            let cur = rc.beat.load(Ordering::Relaxed);
+            self.rec_countdown = Some(RecCountdown { beats_left: beats, last_beat: cur, was_running, was_metro });
+            return;
+        }
+        self.start_recording_now();
+    }
+
+    fn start_recording_now(&mut self) {
+        let Some(rec) = self.recorder() else {
+            self.fail(tr("Ligue o áudio para gravar."));
+            return;
+        };
         let names: Vec<&str> = self.sounding().iter().map(|i| tr(i.label())).collect();
         let base = format!("{} {}", names.join(" + "), chrono::Local::now().format("%Y-%m-%d %Hh%M %Ss"));
         let folder = self.settings.folders.recordings.clone();
@@ -1055,6 +1301,15 @@ impl App {
                 action = Some("open");
                 ui.close();
             }
+            ui.separator();
+            if ui.button(tr("Exportar pacote…")).on_hover_text(tr("Salva o preset com os arquivos NAM e IR embutidos num único arquivo")).clicked() {
+                action = Some("export_bundle");
+                ui.close();
+            }
+            if ui.button(tr("Importar pacote…")).on_hover_text(tr("Abre um pacote de preset com NAM e IR embutidos")).clicked() {
+                action = Some("import_bundle");
+                ui.close();
+            }
             if !self.settings.recent_presets.is_empty() {
                 ui.menu_button(tr("Abertos recentemente"), |ui| {
                     for p in &self.settings.recent_presets {
@@ -1092,6 +1347,21 @@ impl App {
             Some("save") => self.save(),
             Some("save_as") => self.save_as(),
             Some("open") => self.open_dialog(),
+            Some("export_bundle") => {
+                let folder = self.settings.folders.presets.clone();
+                let _ = std::fs::create_dir_all(&folder);
+                self.file_req = Some(Request::save(
+                    Purpose::ExportBundle,
+                    tr("Pacote de preset"),
+                    "corbundle.json",
+                    Some(folder),
+                    format!("{}.corbundle.json", self.preset.nome),
+                ));
+            }
+            Some("import_bundle") => {
+                let folder = self.settings.folders.presets.clone();
+                self.file_req = Some(Request::open(Purpose::ImportBundle, tr("Pacote de preset"), &["json"], Some(folder)));
+            }
             Some("empty") => {
                 let p = Preset { nome: tr("Novo").into(), instrumento: self.instrument, blocos: vec![], ritmo: None, ..self.instrument.default_preset() };
                 self.load_preset(p, None);
@@ -1346,6 +1616,11 @@ impl App {
                 self.switch_instrument(Instrument::ALL[n]);
             }
         }
+        for (n, k) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4].into_iter().enumerate() {
+            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::ALT, k))) {
+                self.apply_scene(n);
+            }
+        }
         if ctx.egui_wants_keyboard_input() || self.settings_open {
             return;
         }
@@ -1401,12 +1676,19 @@ impl App {
             self.applied_theme = self.settings.theme.clone();
             crate::theme::set(&ctx, &self.applied_theme);
         }
-        // No Android a tela pode ser menor que a interface (pensada para ~1200 × 720
-        // pontos): reduz o zoom até caber. O ajuste de escala do usuário vale por cima.
+        // No Android a tela pode ser menor que a interface: ajusta zoom e alvos de toque.
         let fit = if crate::platform::ANDROID {
+            ctx.global_style_mut(|st| {
+                st.spacing.interact_size.y = 36.0;
+                st.spacing.button_padding = vec2(10.0, 6.0);
+            });
             let r = ctx.content_rect();
             let z = ctx.zoom_factor();
-            ((r.width() * z) / 1200.0).min((r.height() * z) / 700.0).clamp(0.4, 1.0)
+            let w = r.width() * z;
+            let h = r.height() * z;
+            // No celular em pé (largura < 900), o painel empilha verticalmente, então cabe com zoom maior.
+            let target_w = if w < 900.0 { 760.0 } else { 1200.0 };
+            (w / target_w).min(h / 680.0).clamp(0.45, 1.0)
         } else {
             1.0
         };

@@ -37,6 +37,41 @@ fn recommended(i: Instrument) -> &'static [BuiltinKind] {
 
 impl App {
     pub(crate) fn ui_board(&mut self, ui: &mut egui::Ui) {
+        // Barra compacta de Cenas (Snapshots) acima da pedaleira.
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr("Cenas")).small().color(INK_MUTED()));
+            let mut load_scene = None;
+            let mut save_scene = None;
+            let shift = ui.input(|i| i.modifiers.shift);
+            for idx in 0..4usize {
+                let saved = self.preset.cenas.get(idx).is_some_and(|c| !c.estados.is_empty());
+                let active = self.active_scene == Some(idx);
+                let fill = if active { PATINA() } else if saved { PLATE_HI() } else { PANEL() };
+                let fg = if active { BG() } else if saved { INK() } else { INK_MUTED() };
+                let b = egui::Button::new(RichText::new(trf("Cena {}", &[&(idx + 1)])).small().color(fg)).fill(fill).corner_radius(6);
+                let r = ui.add(b).on_hover_text(trf("Clique para carregar a cena (Alt+{}). Shift+clique para salvar o estado atual.", &[&(idx + 1)]));
+                if r.clicked() {
+                    if shift || !saved {
+                        save_scene = Some(idx);
+                    } else {
+                        load_scene = Some(idx);
+                    }
+                } else if r.secondary_clicked() {
+                    save_scene = Some(idx);
+                }
+            }
+            if let Some(idx) = self.active_scene {
+                if ui.small_button(tr("Salvar cena")).clicked() {
+                    save_scene = Some(idx);
+                }
+            }
+            if let Some(idx) = save_scene {
+                self.save_scene(idx);
+            } else if let Some(idx) = load_scene {
+                self.apply_scene(idx);
+            }
+        });
+        ui.add_space(4.0);
         let mut action: Option<(usize, Act)> = None;
         let mut add: Option<SlotSpec> = None;
         let in_db = self.meter_in;
@@ -234,6 +269,19 @@ impl App {
                     if ui.add_enabled(i > 0, egui::Button::new(tr("Mover para a esquerda"))).on_hover_text(tr("Ctrl + seta para a esquerda")).clicked() {
                         act = Some("left");
                     }
+                    if let SlotKind::Ir { arquivo2, .. } = &s.spec.kind {
+                        if arquivo2.is_some() && ui.button(tr("Remover 2ª IR")).clicked() {
+                            act = Some("rm_ir2");
+                        }
+                        if ui.button(tr("2ª IR…")).clicked() {
+                            act = Some("add_ir2");
+                        }
+                    }
+                    let learning = self.midi_learn == Some(crate::midi::MidiAction::ToggleSlot(i));
+                    let m_lbl = if learning { tr("Aguardando MIDI…") } else { tr("Aprender MIDI") };
+                    if ui.button(RichText::new(m_lbl).color(if learning { BRASS() } else { INK() })).clicked() {
+                        act = Some("midi");
+                    }
                 });
             });
             if let Some(e) = &s.error {
@@ -261,6 +309,24 @@ impl App {
             Some("rm") => self.remove_slot(i),
             Some("left") => self.move_slot(i, i - 1),
             Some("right") => self.move_slot(i, i + 1),
+            Some("add_ir2") => {
+                let dir = self.settings.folders.ir.clone();
+                self.file_req = Some(crate::files::Request::open(crate::files::Purpose::AddIr2(i), tr("Resposta ao impulso (WAV)"), &["wav"], dir));
+            }
+            Some("rm_ir2") => {
+                if let Some(slot) = self.slots.get_mut(i) {
+                    slot.sync_spec();
+                    let mut sp = slot.spec.clone();
+                    if let SlotKind::Ir { arquivo2, .. } = &mut sp.kind {
+                        *arquivo2 = None;
+                    }
+                    self.replace_slot(i, sp);
+                }
+            }
+            Some("midi") => {
+                let target = crate::midi::MidiAction::ToggleSlot(i);
+                self.midi_learn = if self.midi_learn == Some(target) { None } else { Some(target) };
+            }
             _ => {}
         }
     }
@@ -306,7 +372,11 @@ pub(crate) fn pedal_name(kind: &SlotKind) -> String {
     let stem = |p: &std::path::Path| p.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
     match kind {
         SlotKind::Nativo { efeito } => tr(efeito.label()).into(),
-        SlotKind::Nam { arquivo } | SlotKind::Ir { arquivo } | SlotKind::Vst3 { arquivo, .. } => stem(arquivo),
+        SlotKind::Nam { arquivo } | SlotKind::Vst3 { arquivo, .. } => stem(arquivo),
+        SlotKind::Ir { arquivo, arquivo2 } => match arquivo2 {
+            Some(a2) => format!("{} + {}", stem(arquivo), stem(a2)),
+            None => stem(arquivo),
+        },
     }
 }
 
@@ -553,7 +623,14 @@ fn inspector_info(ui: &mut egui::Ui, s: &UiSlot, accent: Color32, instrument: In
         SlotKind::Nativo { efeito: BuiltinKind::Space } => hint(ui, tr("Eco e reverb num canal separado, com filtro próprio. \"Recuo ao cantar\" abaixa os dois enquanto há voz e os solta no fim da frase: a letra fica clara mesmo com muita ambiência."), ""),
         SlotKind::Nativo { efeito: BuiltinKind::Compressor } => hint(ui, tr("Iguala o volume: segura as partes fortes e o Ganho traz tudo de volta para cima."), ""),
         SlotKind::Nam { .. } => hint(ui, tr("Modelo de amplificador do Neural Amp Modeler. Ajuste a Entrada como o ganho do amp."), ""),
-        SlotKind::Ir { .. } => hint(ui, tr("Resposta ao impulso de uma caixa real: coloque logo depois do amp."), ""),
+        SlotKind::Ir { ref arquivo2, .. } => {
+            if let Some(a2) = arquivo2 {
+                let name2 = a2.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                hint(ui, &trf("Dual IR ativa (B: {}). Use Blend B e Fase B para combinar os dois microfones.", &[&name2]), "");
+            } else {
+                hint(ui, tr("Resposta ao impulso de uma caixa real: coloque logo depois do amp."), tr("Você pode adicionar uma 2ª IR para misturar dois microfones."));
+            }
+        }
         _ => {}
     }
     // Medidor de redução de ganho para dinâmica.

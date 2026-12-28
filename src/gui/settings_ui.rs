@@ -118,7 +118,7 @@ impl App {
                                 Page::Audio => self.page_audio(ui),
                                 Page::Recording => self.page_recording(ui),
                                 Page::Folders => self.page_folders(ui),
-                                Page::Shortcuts => page_shortcuts(ui),
+                                Page::Shortcuts => self.page_shortcuts(ui),
                                 Page::About => {
                                     page_about(ui);
                                     section(ui, "Atualizações");
@@ -477,17 +477,56 @@ fn optional_folder_row(ui: &mut egui::Ui, path: &mut Option<PathBuf>, target: Fo
     });
 }
 
-fn page_shortcuts(ui: &mut egui::Ui) {
-    let rows = SHORTCUTS;
-    egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 10.0]).striped(true).show(ui, |ui| {
-        for (k, what) in rows {
-            ui.label(RichText::new(tr(k)).font(display(15.0)).color(PATINA()));
-            ui.label(tr(what));
-            ui.end_row();
-        }
-    });
-    ui.add_space(8.0);
-    ui.label(RichText::new(tr("Os atalhos de uma letra não funcionam enquanto você digita num campo de texto.")).small().color(INK_MUTED()));
+impl App {
+    fn page_shortcuts(&mut self, ui: &mut egui::Ui) {
+        let rows = SHORTCUTS;
+        egui::Grid::new("shortcuts").num_columns(2).spacing([24.0, 10.0]).striped(true).show(ui, |ui| {
+            for (k, what) in rows {
+                ui.label(RichText::new(tr(k)).font(display(15.0)).color(PATINA()));
+                ui.label(tr(what));
+                ui.end_row();
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(RichText::new(tr("Os atalhos de uma letra não funcionam enquanto você digita num campo de texto.")).small().color(INK_MUTED()));
+        ui.add_space(12.0);
+        section(ui, "Controle MIDI");
+        ui.label(RichText::new(tr("Ligue um controlador MIDI e clique em Aprender MIDI para mapear footswitches, cenas e looper.")).small().color(INK_MUTED()));
+        ui.add_space(6.0);
+        let items: [(crate::midi::MidiAction, String); 13] = [
+            (crate::midi::MidiAction::LooperMain, tr("Looper (principal)").into()),
+            (crate::midi::MidiAction::LooperStop, tr("Looper (parar)").into()),
+            (crate::midi::MidiAction::LooperUndo, tr("Looper (desfazer)").into()),
+            (crate::midi::MidiAction::BypassAll, tr("Som direto").into()),
+            (crate::midi::MidiAction::Mute, tr("Mudo").into()),
+            (crate::midi::MidiAction::Record, tr("Gravar / parar").into()),
+            (crate::midi::MidiAction::RhythmToggle, tr("Ritmo (tocar/parar)").into()),
+            (crate::midi::MidiAction::TapTempo, tr("Tap tempo").into()),
+            (crate::midi::MidiAction::Scene(0), trf("Cena {}", &[&1])),
+            (crate::midi::MidiAction::Scene(1), trf("Cena {}", &[&2])),
+            (crate::midi::MidiAction::Scene(2), trf("Cena {}", &[&3])),
+            (crate::midi::MidiAction::Scene(3), trf("Cena {}", &[&4])),
+            (crate::midi::MidiAction::ToggleSlot(0), trf("Pedal {}", &[&1])),
+        ];
+        egui::Grid::new("midi_map").num_columns(3).spacing([16.0, 6.0]).striped(true).show(ui, |ui| {
+            for (act, name) in items {
+                ui.label(name);
+                let bound = self.settings.midi_bindings.iter().find(|b| b.action == act).map(|b| b.label());
+                ui.label(RichText::new(bound.as_deref().unwrap_or("—")).color(if bound.is_some() { PATINA() } else { INK_MUTED() }));
+                ui.horizontal(|ui| {
+                    let learning = self.midi_learn == Some(act);
+                    let lbl = if learning { tr("Aguardando MIDI…") } else { tr("Aprender MIDI") };
+                    if ui.small_button(RichText::new(lbl).color(if learning { BRASS() } else { INK() })).clicked() {
+                        self.midi_learn = if learning { None } else { Some(act) };
+                    }
+                    if bound.is_some() && ui.small_button(tr("Limpar")).clicked() {
+                        self.settings.midi_bindings.retain(|b| b.action != act);
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    }
 }
 
 fn page_about(ui: &mut egui::Ui) {

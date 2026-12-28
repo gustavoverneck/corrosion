@@ -114,3 +114,22 @@ impl OnePoleLp {
         self.z = 0.0;
     }
 }
+
+/// Filtro de um polo (passa-alta), leve para acoplamento entre estágios e loops.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OnePoleHp {
+    lp: OnePoleLp,
+}
+
+impl OnePoleHp {
+    pub fn set(&mut self, sr: f32, freq: f32) {
+        self.lp.set(sr, freq);
+    }
+    #[inline(always)]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        x - self.lp.tick(x)
+    }
+    pub fn reset(&mut self) {
+        self.lp.reset();
+    }
+}

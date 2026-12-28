@@ -297,7 +297,7 @@ impl App {
 
             ui.label(RichText::new("Corrosion").strong().color(INK()));
             let mut v = self.master.out_gain_db.get();
-            if ui.add(egui::Slider::new(&mut v, -60.0..=36.0).suffix(" dB").fixed_decimals(0)).on_hover_text(tr("O volume e o mudo do Corrosion valem também para a transmissão")).changed() {
+            if ui.add(egui::Slider::new(&mut v, -60.0..=36.0).suffix(" dB").fixed_decimals(0)).on_hover_text(tr("Volume de saída do Corrosion (o Mudo cala só o seu fone, sem cortar a transmissão)")).changed() {
                 self.master.out_gain_db.set(v);
             }
             let mute = self.master.mute.load(Ordering::Relaxed);

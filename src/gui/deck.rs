@@ -14,12 +14,35 @@ const CARD_H: f32 = 96.0;
 
 impl App {
     pub(crate) fn ui_deck(&mut self, ui: &mut egui::Ui) {
+        if self.backing_track.is_some() {
+            self.ui_backing_bar(ui);
+            ui.add_space(6.0);
+        }
         let gap = 12.0;
+        let card_h = if self.settings.deck_min { 30.0 } else { CARD_H };
+        // Em telas estreitas (celular / janela compacta), empilha os cartões verticalmente.
+        if ui.available_width() < 900.0 {
+            let w = (ui.available_width() - 30.0).max(260.0);
+            widgets::card(ui, "", |ui| {
+                ui.set_width(w);
+                ui.vertical(|ui| self.ui_rhythm_card(ui));
+            });
+            ui.add_space(6.0);
+            widgets::card(ui, "", |ui| {
+                ui.set_width(w);
+                ui.vertical(|ui| self.ui_looper_card(ui));
+            });
+            ui.add_space(6.0);
+            widgets::card(ui, "", |ui| {
+                ui.set_width(w);
+                ui.vertical(|ui| self.ui_recorder_card(ui));
+            });
+            return;
+        }
         // Cada cartão tem o mínimo que o conteúdo pede; o que sobra é repartido.
         const MIN: [f32; 3] = [412.0, 424.0, 290.0];
         let extra = (ui.available_width() - 2.0 * gap - 8.0 - MIN.iter().sum::<f32>()).max(0.0);
         let widths = [MIN[0] + extra * 0.38, MIN[1] + extra * 0.32, MIN[2] + extra * 0.30];
-        let card_h = if self.settings.deck_min { 30.0 } else { CARD_H };
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             ui.allocate_ui_with_layout(vec2(widths[0], card_h + 20.0), Layout::top_down(Align::Min), |ui| {
@@ -46,7 +69,7 @@ impl App {
         });
     }
 
-    fn tap_tempo(&mut self) {
+    pub(crate) fn tap_tempo(&mut self) {
         let now = std::time::Instant::now();
         if self.taps.last().is_some_and(|t| now.duration_since(*t).as_secs_f32() > 2.0) {
             self.taps.clear();
@@ -123,6 +146,15 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(tr("Editar ritmo…")).on_hover_text(tr("Monte o seu próprio ritmo numa grade")).clicked() {
                     self.show_editor = true;
+                }
+                if ui.button(tr("Faixa…")).on_hover_text(tr("Abrir um acompanhamento (WAV ou FLAC) para tocar junto")).clicked() {
+                    let dir = Some(self.settings.folders.recordings.clone());
+                    self.file_req = Some(crate::files::Request::open(
+                        crate::files::Purpose::OpenBackingTrack,
+                        tr("Faixa de acompanhamento (WAV/FLAC)"),
+                        &["wav", "flac"],
+                        dir,
+                    ));
                 }
             });
         });
@@ -238,7 +270,14 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("Gravação")).font(display(17.0)));
             ui.add_space(4.0);
-            let (icon, txt, fill, fg) = if recording { (Icon::Stop, tr("Parar"), SIGNAL(), INK()) } else { (Icon::Record, tr("Gravar"), PLATE_HI(), SIGNAL()) };
+            let cd_txt = self.rec_countdown.as_ref().map(|c| trf("Contagem: {}", &[&c.beats_left]));
+            let (icon, txt, fill, fg) = if let Some(t) = cd_txt.as_deref() {
+                (Icon::Stop, t, BRASS(), BG())
+            } else if recording {
+                (Icon::Stop, tr("Parar"), SIGNAL(), INK())
+            } else {
+                (Icon::Record, tr("Gravar"), PLATE_HI(), SIGNAL())
+            };
             let r = ui.add_enabled_ui(audio && !converting, |ui| widgets::icon_button(ui, icon, txt, Some(fill), fg)).inner;
             if r.on_hover_text(tr("Grava o que você está tocando (R)")).on_disabled_hover_text(tr("Ligue o áudio primeiro")).clicked() {
                 toggle = true;
@@ -308,6 +347,7 @@ impl App {
                 ui.separator();
                 ui.checkbox(&mut s.mono, tr("Gravar em mono"));
                 ui.checkbox(&mut s.start_rhythm, tr("Começar o ritmo junto"));
+                ui.checkbox(&mut s.count_in, tr("Contagem (1 compasso)"));
                 ui.separator();
                 if ui.button(tr("Mais opções…")).clicked() {
                     open_settings = true;
@@ -331,6 +371,63 @@ impl App {
                 None => tr("Nenhuma gravação nesta sessão.").to_string(),
             };
             ui.label(RichText::new(super::short(&txt, 60)).small().color(INK_MUTED()));
+        }
+    }
+
+    fn ui_backing_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(tr_arc) = self.backing_track.clone() else { return };
+        let ctl = self.master.backing.clone();
+        let audio = self.running.is_some();
+        let len = tr_arc.len().max(1) as u32;
+        let sr = tr_arc.sr.max(1.0);
+        let mut clear = false;
+        widgets::card(ui, "", |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Faixa")).font(display(15.0)).color(PATINA()));
+                ui.label(RichText::new(super::short(&tr_arc.name, 26)).color(INK()));
+                let playing = ctl.playing.load(Ordering::Relaxed);
+                let (icon, txt, fill, fg) = if playing { (Icon::Stop, tr("Pausar"), PLATE_HI(), INK()) } else { (Icon::Play, tr("Tocar"), PATINA(), BG()) };
+                let r = ui.add_enabled_ui(audio, |ui| widgets::icon_button(ui, icon, txt, Some(fill), fg)).inner;
+                if r.clicked() {
+                    ctl.playing.store(!playing, Ordering::Relaxed);
+                }
+                let pos = ctl.pos.load(Ordering::Relaxed).min(len);
+                let mut pos_f = pos as f32 / sr;
+                let total_f = len as f32 / sr;
+                ui.label(RichText::new(format!("{} / {}", clock(pos_f), clock(total_f))).small().color(INK_MUTED()));
+                ui.spacing_mut().slider_width = 160.0;
+                if ui.add(egui::Slider::new(&mut pos_f, 0.0..=total_f).show_value(false)).changed() {
+                    ctl.seek.store((pos_f * sr) as u32, Ordering::Relaxed);
+                }
+                if ui.small_button("A").on_hover_text(tr("Marcar início A do loop")).clicked() {
+                    ctl.loop_a.store(pos, Ordering::Relaxed);
+                }
+                if ui.small_button("B").on_hover_text(tr("Marcar fim B do loop")).clicked() {
+                    ctl.loop_b.store(pos.max(ctl.loop_a.load(Ordering::Relaxed) + 100), Ordering::Relaxed);
+                    ctl.loop_on.store(true, Ordering::Relaxed);
+                }
+                let mut lp = ctl.loop_on.load(Ordering::Relaxed);
+                if widgets::toggle(ui, &mut lp, "Loop A–B", PATINA()).changed() {
+                    ctl.loop_on.store(lp, Ordering::Relaxed);
+                }
+                let mut spd = ctl.speed.get() * 100.0;
+                if ui.add(egui::DragValue::new(&mut spd).range(50.0..=150.0).speed(0.5).fixed_decimals(0).suffix("%")).on_hover_text(tr("Velocidade da faixa")).changed() {
+                    ctl.speed.set(spd * 0.01);
+                }
+                ui.spacing_mut().slider_width = 64.0;
+                let mut vdb = ctl.volume_db.get();
+                if ui.add(egui::Slider::new(&mut vdb, -36.0..=6.0).show_value(false)).on_hover_text(tr("Volume da faixa")).changed() {
+                    ctl.volume_db.set(vdb);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.small_button("×").on_hover_text(tr("Fechar faixa")).clicked() {
+                        clear = true;
+                    }
+                });
+            });
+        });
+        if clear {
+            self.clear_backing_track();
         }
     }
 

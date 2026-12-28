@@ -3,6 +3,7 @@
 //! em `main.rs`) e no Android (`android.rs`, empacotada como APK).
 
 pub mod apps;
+pub mod backing;
 pub mod broadcast;
 pub mod chain;
 pub mod drumkit;

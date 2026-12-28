@@ -2,6 +2,26 @@
 
 O texto de cada versão aparece na página de releases e na janela de atualização do app.
 
+## v0.21.0
+
+- **Drive completamente refeito (mais orgânico e valvulado)** e revisão dos efeitos nativos:
+  - **Drive**: agora usa oversampling 2× + ADAA, múltiplos estágios de ganho com acoplamento inter-estágio, bias dinâmico de catodo e sag de fonte (controle **Dinâmica**), além do novo modo **Amp** (valvulado dinâmico) e compensação automática de volume. Responde à força da palhetada sem o chiado digital/robótico.
+  - **Caixa simples**: 4 modelos de gabinete (**4x12 Moderno**, **4x12 Vintage**, **2x12 Aberto**, **1x12 Combo**) e leve compressão de falante.
+  - **Reverb**: modulação sutil nas linhas de atraso + passa-altas na entrada, eliminando a ressonância metálica em notas longas.
+  - **Chorus e Delay**: interpolação cúbica (agudos preservados), passa-altas no efeito e saturação suave de fita nas repetições do Delay.
+  - **Compressor**: joelho suave (soft-knee de 6 dB) para compressão mais musical.
+- **Crossfade suave por pedal (5 ms)**: ligar/desligar qualquer pedal no footswitch sem cliques.
+- **Reamostragem automática para amps NAM**: modelos de 48 kHz agora funcionam com timbre fiel mesmo em placas a 44,1 kHz ou 96 kHz.
+- **Dual IR**: carregue uma 2ª resposta ao impulso no mesmo bloco de caixa e misture dois microfones com **Blend B** e **Fase B** (±2 ms).
+- **Gravação alinhada em fase**: o sinal direto (DI) é alinhado aos 0,5 ms do limitador de gravação, e o limitador é zerado a cada nova tomada.
+- **Cenas (Snapshots)** dentro do mesmo preset: salve até 4 cenas (Shift+clique ou botão **Salvar cena**) e troque instantaneamente (`Alt+1…4`) sem recarregar amps nem cortar o som.
+- **Controle MIDI (MIDI Learn)** para pedais, cenas, looper, gravação, ritmo e tap tempo (em Configurações › Atalhos e no inspetor de cada pedal).
+- **Player de faixa de acompanhamento (WAV/FLAC)**: botão **Faixa…** no Ritmo, com velocidade (50–150%), loop A–B e integração com o **Tom automático** da voz.
+- **Contagem (1 compasso)** opcional antes de começar a gravar.
+- **Mixer**: o botão Mudo do Corrosion agora silencia só o seu fone, sem cortar a transmissão.
+- **Pacotes de preset** (Exportar/Importar pacote): salva o preset com os arquivos `.nam` e `.wav` (IR) embutidos num único arquivo.
+- **Android**: alvos de toque maiores e painel inferior empilhado automaticamente em telas estreitas.
+
 ## v0.20.0
 
 - **Corrigido o ruído por cima do som alto.** O limitador de proteção cortava o topo da onda de uma vez, e cada corte dava um estalinho: dezenas por segundo com o volume acima do teto. O novo limitador prevê o pico e abaixa o ganho em curva, sem estalo. Acrescenta só 0,5 ms de atraso, e nada se ele estiver desligado.

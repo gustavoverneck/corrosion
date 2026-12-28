@@ -12,9 +12,13 @@ use std::path::{Path, PathBuf};
 pub enum Purpose {
     AddNam,
     AddIr,
+    AddIr2(usize),
     AddVst,
     OpenPreset,
     SavePreset,
+    ExportBundle,
+    ImportBundle,
+    OpenBackingTrack,
     DrumSample(usize),
     Folder(FolderTarget),
 }

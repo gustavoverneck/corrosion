@@ -108,6 +108,8 @@ pub struct RecSettings {
     pub mono: bool,
     /// Começa o ritmo junto com a gravação.
     pub start_rhythm: bool,
+    /// Faz 1 compasso de contagem no metrônomo antes de começar a gravar.
+    pub count_in: bool,
 }
 
 impl Default for RecSettings {
@@ -120,6 +122,7 @@ impl Default for RecSettings {
             sources: Sources { mix: true, instrument: false, direct: false },
             mono: false,
             start_rhythm: false,
+            count_in: false,
         }
     }
 }
